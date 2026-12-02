@@ -36182,80 +36182,129 @@ var require_setup = __commonJS({
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Telegram \u6E90\u8BBE\u7F6E</title>
 <style>
-:root{color-scheme:light dark;font:17px system-ui}body{max-width:33rem;margin:2rem auto;padding:0 1.1rem}h1{font-size:1.6rem}form,label{display:grid;gap:.45rem}form{gap:1rem}input,button{font:inherit;padding:.6rem;border-radius:.55rem}button{width:max-content}p{line-height:1.55}[hidden]{display:none!important}
+:root{color-scheme:light dark;font:17px system-ui}
+body{max-width:33rem;margin:2rem auto;padding:0 1rem}
+h1{font-size:1.6rem}h2{font-size:1.15rem;margin:0}p{margin:0;line-height:1.5;overflow-wrap:anywhere}
+section,form,label{display:grid;gap:.6rem}
+section{gap:1rem;margin:1rem 0;padding:1rem;border:1px solid GrayText;border-radius:1rem}
+form{gap:.85rem}small{color:GrayText}input,button{font:inherit;padding:.6rem;border-radius:.55rem}
+input{min-width:0}button{width:max-content;max-width:100%}
+.phone{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:.6rem}
+details button{margin-top:.75rem}[hidden]{display:none!important}
 </style>
 <h1>Telegram \u6E90\u8BBE\u7F6E</h1>
-<p>\u5728 my.telegram.org \u7533\u8BF7 API ID \u548C API Hash\u3002\u51ED\u636E\u548C\u4F1A\u8BDD\u4FDD\u5B58\u5728\u5F53\u524D\u8BBE\u5907\u7684\u6E90\u76EE\u5F55\u3002\u4F7F\u7528\u7B2C\u4E09\u65B9\u5BA2\u6237\u7AEF\u767B\u5F55\u53EF\u80FD\u89E6\u53D1 Telegram \u8D26\u53F7\u9650\u5236\u3002</p>
 <p id="status" role="status">\u6B63\u5728\u8BFB\u53D6\u8BBE\u7F6E\u2026</p>
-<form id="setup" hidden>
-  <label>API ID <input name="id" inputmode="numeric" required></label>
-  <label>API Hash <input name="hash" type="password" autocomplete="off" required></label>
-  <label>\u624B\u673A\u53F7\uFF08\u542B\u56FD\u5BB6\u533A\u53F7\uFF09<input name="phone" type="tel" placeholder="+86\u2026" required></label>
-  <label>\u516C\u5F00\u9891\u9053\u7528\u6237\u540D<input name="channel" placeholder="@channel" required></label>
-  <button>\u53D1\u9001\u9A8C\u8BC1\u7801</button>
-</form>
-<form id="verify" hidden>
-  <label id="prompt">Telegram \u9A8C\u8BC1\u7801</label>
-  <input name="value" aria-labelledby="prompt" autocomplete="off" required>
-  <button>\u7EE7\u7EED</button>
-</form>
-<button id="cancel" hidden>\u53D6\u6D88\u767B\u5F55</button>
-<button id="logout" hidden>\u9000\u51FA\u5E76\u6E05\u9664\u914D\u7F6E</button>
+<section id="login" hidden>
+  <h2>Telegram \u767B\u5F55</h2>
+  <form id="setup" hidden>
+    <label for="phone">\u624B\u673A\u53F7\uFF08\u56FD\u5BB6\u533A\u53F7\u548C\u53F7\u7801\uFF09</label>
+    <div class="phone"><b aria-hidden="true">+</b><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="8613800138000" required></div>
+    <label>API ID <input name="id" inputmode="numeric" required></label>
+    <label>API Hash <input name="hash" type="password" autocomplete="off" required></label>
+    <small>\u5728 my.telegram.org \u7533\u8BF7 API \u51ED\u636E\u3002\u51ED\u636E\u548C\u4F1A\u8BDD\u4FDD\u5B58\u5728\u672C\u673A\u7684\u6E90\u76EE\u5F55\u3002\u4F7F\u7528\u7B2C\u4E09\u65B9\u5BA2\u6237\u7AEF\u767B\u5F55\u53EF\u80FD\u89E6\u53D1 Telegram \u8D26\u53F7\u9650\u5236\u3002</small>
+    <button>\u53D1\u9001\u9A8C\u8BC1\u7801</button>
+  </form>
+  <form id="verify" hidden>
+    <label for="answer" id="prompt">Telegram \u9A8C\u8BC1\u7801</label>
+    <input id="answer" name="value" required>
+    <button id="verify-button">\u9A8C\u8BC1\u5E76\u767B\u5F55</button>
+  </form>
+  <button id="cancel" hidden>\u53D6\u6D88\u767B\u5F55</button>
+  <button id="restart" hidden>\u8FD4\u56DE\u767B\u5F55</button>
+</section>
+<section id="channel" hidden>
+  <h2>\u9891\u9053</h2>
+  <p id="saved-channel"></p>
+  <form id="channel-form">
+    <label>\u516C\u5F00\u9891\u9053\u94FE\u63A5<input name="url" type="url" autocapitalize="none" placeholder="https://t.me/example_channel" required></label>
+    <button>\u4FDD\u5B58\u9891\u9053</button>
+  </form>
+</section>
+<section id="account" hidden>
+  <h2>Telegram \u8D26\u53F7</h2>
+  <p id="identity"></p>
+  <small>API \u51ED\u636E\u5DF2\u4FDD\u5B58\u5728\u672C\u673A\u3002</small>
+  <details><summary>\u8D26\u53F7\u7BA1\u7406</summary><button id="logout">\u9000\u51FA\u767B\u5F55\u5E76\u6E05\u9664\u914D\u7F6E</button></details>
+</section>
 <script>
-const status = document.querySelector('#status');
-const setup = document.querySelector('#setup');
-const verify = document.querySelector('#verify');
-const prompt = document.querySelector('#prompt');
+const select = selector => document.querySelector(selector);
+const status = select('#status');
+const setup = select('#setup');
+const verify = select('#verify');
 const input = verify.elements.value;
-const cancel = document.querySelector('#cancel');
-const logout = document.querySelector('#logout');
-let stage;
+const channelForm = select('#channel-form');
+const waiting = ['connecting', 'code', 'password'];
+let stage, previousChannel, actionMessage;
 let revision = 0;
 let submitting = false;
-let actionError;
 async function call(action, payload = {}) {
   const response = await fetch(location.pathname + '/' + action, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(payload)
   });
+  if (response.status === 404) throw new Error('\u914D\u7F6E\u9875\u5DF2\u5931\u6548\u3002\u8BF7\u4ECE\u6620\u5323\u91CD\u65B0\u6253\u5F00\u914D\u7F6E\u4E2D\u5FC3\uFF0C\u5148\u67E5\u770B\u767B\u5F55\u72B6\u6001\u3002');
   const result = await response.json();
   if (!response.ok) throw new Error(result.message);
   return result;
 }
 function render(result) {
-  if (stage !== result.stage) {
-    stage = result.stage;
+  const next = result.stage === 'idle' && [...waiting, 'interrupted'].includes(stage) ? 'interrupted' : result.stage;
+  if (stage !== next) {
+    stage = next;
+    actionMessage = undefined;
     input.value = '';
   }
+  const ready = stage === 'ready';
+  const password = stage === 'password';
+  select('#login').hidden = ready;
   setup.hidden = !['idle', 'failed'].includes(stage);
   verify.hidden = !['code', 'password'].includes(stage);
-  cancel.hidden = !['connecting', 'code', 'password'].includes(stage);
-  logout.hidden = !['ready', 'failed'].includes(stage);
-  prompt.textContent = stage === 'password' ? 'Telegram \u4E24\u6B65\u9A8C\u8BC1\u5BC6\u7801' : 'Telegram \u9A8C\u8BC1\u7801';
-  input.type = stage === 'password' ? 'password' : 'text';
-  input.inputMode = stage === 'password' ? 'text' : 'numeric';
-  status.textContent = actionError || result.message || {
-    idle: '\u586B\u5199\u540E\u5F00\u59CB\u767B\u5F55\u3002', connecting: '\u6B63\u5728\u8054\u7CFB Telegram\uFF0C\u8BF7\u7A0D\u5019\u2026',
-    code: '\u8BF7\u8F93\u5165 Telegram \u53D1\u6765\u7684\u9A8C\u8BC1\u7801\u3002', password: '\u8BF7\u8F93\u5165\u4E24\u6B65\u9A8C\u8BC1\u5BC6\u7801\u3002',
-    ready: '\u5DF2\u767B\u5F55\u3002\u8FD4\u56DE Yingxia \u5237\u65B0\u6E90\u5E76\u6253\u5F00\u300C\u6700\u65B0\u300D\u3002',
+  select('#cancel').hidden = !result.canCancel || stage === 'interrupted';
+  select('#restart').hidden = stage !== 'interrupted';
+  select('#channel').hidden = select('#account').hidden = !ready;
+  select('#identity').textContent = [result.account?.name, result.account?.handle].filter(Boolean).join(' \xB7 ') || '\u5DF2\u767B\u5F55';
+  if (previousChannel !== result.channel) {
+    previousChannel = result.channel;
+    channelForm.elements.url.value = result.channel || '';
+  }
+  select('#saved-channel').textContent = result.channel ? '\u5F53\u524D\u9891\u9053 \xB7 ' + result.channel : '\u5C1A\u672A\u8BBE\u7F6E\u9891\u9053';
+  select('#prompt').textContent = password ? 'Telegram \u4E24\u6B65\u9A8C\u8BC1\u5BC6\u7801' :
+    ['Telegram \u9A8C\u8BC1\u7801', result.phone].filter(Boolean).join(' \xB7 ');
+  select('#verify-button').textContent = password ? '\u786E\u8BA4\u5BC6\u7801' : '\u9A8C\u8BC1\u5E76\u767B\u5F55';
+  input.type = password ? 'password' : 'text';
+  input.inputMode = password ? 'text' : 'numeric';
+  input.autocomplete = password ? 'off' : 'one-time-code';
+  status.textContent = actionMessage || result.message || {
+    idle: '\u672A\u767B\u5F55',
+    connecting: '\u6B63\u5728\u8054\u7CFB Telegram\uFF0C\u8BF7\u7A0D\u5019\u2026',
+    code: '\u7B49\u5F85\u9A8C\u8BC1\u7801',
+    password: '\u7B49\u5F85\u4E24\u6B65\u9A8C\u8BC1',
+    ready: result.channel ? '\u5DF2\u767B\u5F55 \xB7 \u8FD4\u56DE\u6620\u5323\u6253\u5F00\u300C\u6700\u65B0\u300D' : '\u5DF2\u767B\u5F55 \xB7 \u8BF7\u6DFB\u52A0\u9891\u9053',
+    interrupted: '\u672C\u6B21\u9A8C\u8BC1\u5DF2\u4E2D\u65AD\uFF0C\u8BF7\u8FD4\u56DE\u767B\u5F55\u3002',
   }[stage] || '\u8BF7\u91CD\u8BD5\u3002';
 }
 async function act(action, payload) {
   if (submitting) return;
   submitting = true;
   revision += 1;
-  actionError = undefined;
+  actionMessage = undefined;
   const buttons = document.querySelectorAll('button');
   buttons.forEach(button => button.disabled = true);
-  status.textContent = action === 'start' ? '\u6B63\u5728\u63D0\u4EA4\u5E76\u8054\u7CFB Telegram\u2026' : '\u5904\u7406\u4E2D\u2026';
+  status.textContent = action === 'channel' ? '\u6B63\u5728\u68C0\u67E5\u9891\u9053\u2026' : '\u6B63\u5728\u5904\u7406\u2026';
   try {
     const result = await call(action, payload);
     if (action === 'start') setup.elements.hash.value = '';
+    if (action === 'answer') input.value = '';
+    if (action === 'cancel' || action === 'logout' || action === 'reset') stage = undefined;
+    if (action === 'channel') {
+      channelForm.elements.url.value = result.channel;
+      actionMessage = '\u9891\u9053\u5DF2\u4FDD\u5B58 \xB7 \u8FD4\u56DE\u6620\u5323\u6253\u5F00\u300C\u6700\u65B0\u300D';
+    }
     render(result);
   } catch (error) {
-    actionError = error.message;
-    status.textContent = actionError;
+    actionMessage = error.message;
+    status.textContent = actionMessage;
   } finally {
     submitting = false;
     buttons.forEach(button => button.disabled = false);
@@ -36265,24 +36314,34 @@ setup.onsubmit = event => {
   event.preventDefault();
   void act('start', Object.fromEntries(new FormData(setup)));
 };
+setup.elements.phone.oninput = () => {
+  const field = setup.elements.phone;
+  field.value = field.value.normalize('NFKC').replace(/[^0-9]/g, '');
+};
 verify.onsubmit = event => {
   event.preventDefault();
-  const value = input.value;
-  input.value = '';
-  void act('answer', {value});
+  void act('answer', {value: input.value});
 };
-cancel.onclick = () => void act('cancel');
-logout.onclick = () => void act('logout');
+channelForm.onsubmit = event => {
+  event.preventDefault();
+  void act('channel', {url: channelForm.elements.url.value});
+};
+select('#cancel').onclick = () => void act('cancel');
+select('#restart').onclick = () => void act('reset');
+select('#logout').onclick = () => {
+  if (confirm('\u9000\u51FA\u6B64\u6E90\u7684 Telegram \u767B\u5F55\uFF0C\u5E76\u6E05\u9664\u672C\u673A API \u51ED\u636E\u53CA\u9891\u9053\uFF1F')) void act('logout');
+};
 async function poll() {
   const requestRevision = revision;
   try {
     if (submitting) return;
     const result = await call('status');
     if (requestRevision === revision && !submitting) render(result);
-  } catch (error) {
-    if (requestRevision === revision && !submitting && !actionError) status.textContent = error.message;
-  }
-  finally { setTimeout(poll, 1200); }
+  } catch {
+    if (requestRevision === revision && !submitting && !actionMessage) {
+      status.textContent = '\u914D\u7F6E\u9875\u8FDE\u63A5\u5DF2\u65AD\u5F00\u3002\u8BF7\u4ECE\u6620\u5323\u91CD\u65B0\u6253\u5F00\u914D\u7F6E\u4E2D\u5FC3\uFF0C\u5148\u67E5\u770B\u767B\u5F55\u72B6\u6001\u3002';
+    }
+  } finally { setTimeout(poll, 1200); }
 }
 void poll();
 </script>
@@ -36339,23 +36398,24 @@ function videoOf(message) {
   const video = doc.mimeType?.startsWith("video/") || doc.attributes.some((item) => item instanceof Api.DocumentAttributeVideo) || /\.(mp4|mkv|mov|webm|m4v|avi)$/i.test(name);
   return video ? { doc, name } : void 0;
 }
-function describeVideo(message, name) {
+function describeVideo(message, name, id) {
   const caption = message.message || "";
   const title = caption.split("\n").find((line) => line.trim())?.trim() || name || `Telegram ${message.id}`;
-  return { vod_id: String(message.id), vod_name: title.slice(0, 160), vod_content: caption };
+  return { vod_id: id, vod_name: title.slice(0, 160), vod_content: caption };
 }
 function credentials(body) {
   const id = Number(body.id);
   const hash = String(body.hash ?? "").trim();
-  const phone = String(body.phone ?? "").trim().replace(/[ -]/g, "");
-  const channel = String(body.channel ?? "").trim().replace(/^@|^https?:\/\/t\.me\/(?:s\/)?/i, "").replace(/\/$/, "");
-  if (!Number.isInteger(id) || id < 1 || id > 2147483647 || !/^[a-f0-9]{32}$/i.test(hash)) {
-    throw problem(400, "\u8BF7\u8F93\u5165\u6709\u6548\u7684 API ID \u548C API Hash\u3002");
-  }
-  if (!/^\+[1-9]\d{6,14}$/.test(phone) || !/^[a-z][a-z0-9_]{3,31}$/i.test(channel)) {
-    throw problem(400, "\u8BF7\u8F93\u5165\u5E26\u56FD\u5BB6\u533A\u53F7\u7684\u624B\u673A\u53F7\u548C\u516C\u5F00\u9891\u9053\u7528\u6237\u540D\u3002");
-  }
-  return { id, hash, phone, channel };
+  const phone = "+" + String(body.phone ?? "").normalize("NFKC").replace(/[\s-]/g, "").replace(/^\+/, "");
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647) throw problem(400, "\u8BF7\u8F93\u5165\u6709\u6548\u7684 API ID\u3002");
+  if (!/^[a-f0-9]{32}$/i.test(hash)) throw problem(400, "API Hash \u5E94\u4E3A 32 \u4F4D\u5341\u516D\u8FDB\u5236\u5B57\u7B26\u3002");
+  if (!/^\+[1-9]\d{6,14}$/.test(phone)) throw problem(400, "\u8BF7\u8F93\u5165\u56FD\u5BB6\u533A\u53F7\u548C\u624B\u673A\u53F7\uFF0C\u4F8B\u5982 8613800138000\u3002");
+  return { id, hash, phone };
+}
+function channelFromLink(value) {
+  const match = /^https?:\/\/t\.me\/(?:s\/)?([a-z][a-z0-9_]{3,31})\/?(?:[?#][^\s]*)?$/i.exec(String(value ?? "").trim());
+  if (!match) throw problem(400, "\u8BF7\u8F93\u5165\u516C\u5F00\u9891\u9053\u7684\u5B8C\u6574\u94FE\u63A5\uFF0C\u4F8B\u5982 https://t.me/example_channel\u3002");
+  return match[1].toLowerCase();
 }
 function createTelegram(config) {
   const client = new TelegramClient(new StringSession(config.session || ""), config.id, config.hash, {
@@ -36395,14 +36455,39 @@ async function start() {
   const profile = process.env.NODE_PATH;
   if (!profile || !path.isAbsolute(profile)) throw new Error("CatPaw profile is missing");
   const file = path.join(profile, "telegram-session.json");
+  const pendingFile = path.join(profile, "telegram-verification-pending");
   const token = randomBytes(24).toString("hex");
   const settings = `/website/${token}`;
-  let current, restoring, login;
+  let current, restoring, login, savingChannel;
   let stage = "idle";
   let message;
   let server;
   const origin = () => `http://127.0.0.1:${server.address().port}`;
-  const state = () => ({ stage, message });
+  const state = () => ({
+    stage,
+    message,
+    channel: current?.config.channel ? `https://t.me/${current.config.channel}` : void 0,
+    account: current?.account,
+    phone: login?.phone,
+    canCancel: Boolean(login && !login.finishing && !login.cancelled)
+  });
+  async function saveConfig(config) {
+    const temp = `${file}.${randomBytes(12).toString("hex")}`;
+    try {
+      await fs.writeFile(temp, JSON.stringify(config), { mode: 384, flag: "wx" });
+      await fs.rename(temp, file);
+    } finally {
+      await fs.rm(temp, { force: true });
+    }
+  }
+  async function accountInfo(client) {
+    const user = await client.getMe().catch(() => void 0);
+    if (!user) return;
+    return {
+      name: [user.firstName, user.lastName].filter(Boolean).join(" "),
+      handle: user.username ? `@${user.username}` : user.id ? `ID ${user.id}` : ""
+    };
+  }
   function awaitTelegram(job) {
     clearTimeout(job.networkTimer);
     job.networkTimer = setTimeout(() => {
@@ -36414,7 +36499,9 @@ async function start() {
       });
     }, 3e4);
   }
-  function prompt(job, step) {
+  async function prompt(job, step) {
+    if (job.cancelled) throw problem(400, "\u767B\u5F55\u5DF2\u53D6\u6D88\u3002");
+    await fs.writeFile(pendingFile, "", { mode: 384 });
     if (job.cancelled) throw problem(400, "\u767B\u5F55\u5DF2\u53D6\u6D88\u3002");
     clearTimeout(job.networkTimer);
     stage = step;
@@ -36436,15 +36523,27 @@ async function start() {
     try {
       config = JSON.parse(await fs.readFile(file, "utf8"));
     } catch (error) {
-      if (error.code === "ENOENT") return;
-      throw error;
+      if (error.code !== "ENOENT") throw error;
+      const pending = await fs.stat(pendingFile).catch((error2) => {
+        if (error2.code !== "ENOENT") throw error2;
+      });
+      if (pending) stage = "interrupted";
+      return;
     }
     const client = createTelegram(config);
     try {
       await client.connect();
       if (!await client.checkAuthorization()) throw problem(401, "Telegram \u4F1A\u8BDD\u5DF2\u5931\u6548\uFF0C\u8BF7\u6E05\u9664\u914D\u7F6E\u540E\u91CD\u65B0\u767B\u5F55\u3002");
-      const channel = await publicChannel(client, config.channel);
-      current = { client, channel };
+      const account = await accountInfo(client);
+      let channel;
+      if (config.channel) {
+        try {
+          channel = await publicChannel(client, config.channel);
+        } catch {
+          message = "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u5DF2\u4FDD\u5B58\u7684\u9891\u9053\u3002\u53EF\u4EE5\u91CD\u65B0\u4FDD\u5B58\u94FE\u63A5\u6216\u9009\u62E9\u5176\u4ED6\u9891\u9053\u3002";
+        }
+      }
+      current = { client, channel, config, account };
       stage = "ready";
     } finally {
       if (current?.client !== client) await client.disconnect().catch(() => {
@@ -36471,27 +36570,13 @@ async function start() {
         }
       });
       if (job.cancelled) return;
-      const channel = await publicChannel(client, config.channel);
-      if (job.cancelled) return;
-      const temp = `${file}.${job.id}`;
-      try {
-        await fs.writeFile(temp, JSON.stringify({
-          id: config.id,
-          hash: config.hash,
-          channel: config.channel,
-          session: client.session.save()
-        }), { mode: 384, flag: "wx" });
-        if (job.cancelled) return;
-        await fs.rename(temp, file);
-      } finally {
-        await fs.rm(temp, { force: true });
-      }
-      if (job.cancelled) {
-        await fs.rm(file, { force: true });
-        return;
-      }
-      current = { client, channel };
+      clearTimeout(job.networkTimer);
+      job.finishing = true;
+      const saved = { id: config.id, hash: config.hash, session: client.session.save() };
+      await saveConfig(saved);
+      current = { client, config: saved };
       stage = "ready";
+      current.account = await accountInfo(client);
     } catch (error) {
       if (!job.cancelled) {
         stage = "failed";
@@ -36501,16 +36586,27 @@ async function start() {
       clearTimeout(job.networkTimer);
       if (current?.client !== client) await client.disconnect().catch(() => {
       });
+      await fs.rm(pendingFile, { force: true }).catch(() => {
+      });
       if (login === job) login = void 0;
     }
   }
   async function configure(action, body) {
     await beginRestore();
     if (action === "status") return state();
+    if (action === "reset" && !login && ["idle", "interrupted"].includes(stage)) {
+      await fs.rm(pendingFile, { force: true });
+      stage = "idle";
+      return state();
+    }
     if (action === "start") {
       if (login || current) throw problem(409, "\u8BF7\u5148\u5B8C\u6210\u6216\u53D6\u6D88\u5F53\u524D\u767B\u5F55\u3002");
       const config = credentials(body);
-      const job = { id: randomBytes(12).toString("hex"), client: createTelegram(config), cancelled: false };
+      const job = {
+        client: createTelegram(config),
+        cancelled: false,
+        phone: `${config.phone.slice(0, 3)}\u2022\u2022\u2022\u2022${config.phone.slice(-4)}`
+      };
       login = job;
       stage = "connecting";
       message = void 0;
@@ -36521,14 +36617,28 @@ async function start() {
       stage = "connecting";
       awaitTelegram(login);
       login.answer(value);
-    } else if (action === "cancel" && login) {
+    } else if (action === "channel" && current) {
+      if (savingChannel) throw problem(409, "\u6B63\u5728\u4FDD\u5B58\u9891\u9053\uFF0C\u8BF7\u7A0D\u5019\u3002");
+      const username = channelFromLink(body.url);
+      const { client, config } = current;
+      savingChannel = true;
+      try {
+        const channel = await publicChannel(client, username);
+        const saved = { ...config, channel: username, legacyChannel: config.legacyChannel ?? config.channel ?? "" };
+        await saveConfig(saved);
+        Object.assign(current, { config: saved, channel });
+        message = void 0;
+      } finally {
+        savingChannel = false;
+      }
+    } else if (action === "cancel" && login && !login.finishing) {
       login.cancelled = true;
       clearTimeout(login.networkTimer);
       login.reject?.();
       await login.client.disconnect().catch(() => {
       });
       stage = "idle";
-    } else if (action === "logout" && !login && (current || stage === "failed")) {
+    } else if (action === "logout" && !login && !savingChannel && (current || stage === "failed")) {
       const client = current?.client;
       if (client) await client.invoke(new Api.auth.LogOut());
       await fs.rm(file, { force: true });
@@ -36543,9 +36653,12 @@ async function start() {
     return state();
   }
   async function readMessage(id) {
-    if (!current || !/^[1-9]\d{0,9}$/.test(id) || Number(id) > 2147483647) return;
-    const { client, channel } = current;
-    const [result] = await client.getMessages(channel, { ids: [Number(id)] });
+    if (!current?.channel) return;
+    const { client, channel, config } = current;
+    const match = /^(?:([a-z][a-z0-9_]*)~)?([1-9]\d{0,9})$/i.exec(id);
+    if (!match || Number(match[2]) > 2147483647) return;
+    if ((match[1] ?? config.legacyChannel ?? config.channel) !== config.channel) return;
+    const [result] = await client.getMessages(channel, { ids: [Number(match[2])] });
     const video = videoOf(result);
     return video ? { client, message: result, ...video } : void 0;
   }
@@ -36559,7 +36672,7 @@ async function start() {
       list: [{ ...setupVideo, vod_content: `\u6253\u5F00\u914D\u7F6E\u4E2D\u5FC3\u8BBE\u7F6E\u767B\u5F55\u3002 ${origin()}${settings}` }]
     };
     await beginRestore();
-    if (!current) return { list: action === "search" ? [] : [setupVideo] };
+    if (!current?.channel) return { list: action === "search" ? [] : [setupVideo] };
     if (action === "detail" || action === "play") {
       const id = String(body.id ?? "");
       const video = await readMessage(id);
@@ -36569,7 +36682,7 @@ async function start() {
         url: `${origin()}${spider}/proxy/${token}/${id}/video.mp4`
       };
       return { list: [{
-        ...describeVideo(video.message, video.name),
+        ...describeVideo(video.message, video.name, id),
         vod_play_from: "Telegram",
         vod_play_url: `\u64AD\u653E$${id}`
       }] };
@@ -36579,9 +36692,11 @@ async function start() {
     if (page !== 1) return { list: [], pagecount: 1 };
     const query = action === "search" ? String(body.wd || "").trim().slice(0, 100) : "";
     const list = [];
-    for await (const item of current.client.iterMessages(current.channel, { limit: 100, ...query && { search: query } })) {
+    const { client, channel, config } = current;
+    const legacy = (config.legacyChannel ?? config.channel) === config.channel;
+    for await (const item of client.iterMessages(channel, { limit: 100, ...query && { search: query } })) {
       const video = videoOf(item);
-      if (video) list.push(describeVideo(item, video.name));
+      if (video) list.push(describeVideo(item, video.name, legacy ? String(item.id) : `${config.channel}~${item.id}`));
       if (list.length >= 24) break;
     }
     return { list, pagecount: 1 };

@@ -53,24 +53,26 @@ function videoOf(message) {
   return video ? { doc, name } : undefined;
 }
 
-function describeVideo(message, name) {
+function describeVideo(message, name, id) {
   const caption = message.message || '';
   const title = caption.split('\n').find(line => line.trim())?.trim() || name || `Telegram ${message.id}`;
-  return { vod_id: String(message.id), vod_name: title.slice(0, 160), vod_content: caption };
+  return { vod_id: id, vod_name: title.slice(0, 160), vod_content: caption };
 }
 
 function credentials(body) {
   const id = Number(body.id);
   const hash = String(body.hash ?? '').trim();
-  const phone = String(body.phone ?? '').trim().replace(/[ -]/g, '');
-  const channel = String(body.channel ?? '').trim().replace(/^@|^https?:\/\/t\.me\/(?:s\/)?/i, '').replace(/\/$/, '');
-  if (!Number.isInteger(id) || id < 1 || id > 2147483647 || !/^[a-f0-9]{32}$/i.test(hash)) {
-    throw problem(400, '请输入有效的 API ID 和 API Hash。');
-  }
-  if (!/^\+[1-9]\d{6,14}$/.test(phone) || !/^[a-z][a-z0-9_]{3,31}$/i.test(channel)) {
-    throw problem(400, '请输入带国家区号的手机号和公开频道用户名。');
-  }
-  return { id, hash, phone, channel };
+  const phone = '+' + String(body.phone ?? '').normalize('NFKC').replace(/[\s-]/g, '').replace(/^\+/, '');
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647) throw problem(400, '请输入有效的 API ID。');
+  if (!/^[a-f0-9]{32}$/i.test(hash)) throw problem(400, 'API Hash 应为 32 位十六进制字符。');
+  if (!/^\+[1-9]\d{6,14}$/.test(phone)) throw problem(400, '请输入国家区号和手机号，例如 8613800138000。');
+  return { id, hash, phone };
+}
+
+function channelFromLink(value) {
+  const match = /^https?:\/\/t\.me\/(?:s\/)?([a-z][a-z0-9_]{3,31})\/?(?:[?#][^\s]*)?$/i.exec(String(value ?? '').trim());
+  if (!match) throw problem(400, '请输入公开频道的完整链接，例如 https://t.me/example_channel。');
+  return match[1].toLowerCase();
 }
 
 function createTelegram(config) {
@@ -113,14 +115,40 @@ async function start() {
   const profile = process.env.NODE_PATH;
   if (!profile || !path.isAbsolute(profile)) throw new Error('CatPaw profile is missing');
   const file = path.join(profile, 'telegram-session.json');
+  const pendingFile = path.join(profile, 'telegram-verification-pending');
   const token = randomBytes(24).toString('hex');
   const settings = `/website/${token}`;
-  let current, restoring, login;
+  let current, restoring, login, savingChannel;
   let stage = 'idle';
   let message;
   let server;
   const origin = () => `http://127.0.0.1:${server.address().port}`;
-  const state = () => ({ stage, message });
+  const state = () => ({
+    stage, message,
+    channel: current?.config.channel ? `https://t.me/${current.config.channel}` : undefined,
+    account: current?.account,
+    phone: login?.phone,
+    canCancel: Boolean(login && !login.finishing && !login.cancelled),
+  });
+
+  async function saveConfig(config) {
+    const temp = `${file}.${randomBytes(12).toString('hex')}`;
+    try {
+      await fs.writeFile(temp, JSON.stringify(config), { mode: 0o600, flag: 'wx' });
+      await fs.rename(temp, file);
+    } finally {
+      await fs.rm(temp, { force: true });
+    }
+  }
+
+  async function accountInfo(client) {
+    const user = await client.getMe().catch(() => undefined);
+    if (!user) return;
+    return {
+      name: [user.firstName, user.lastName].filter(Boolean).join(' '),
+      handle: user.username ? `@${user.username}` : user.id ? `ID ${user.id}` : '',
+    };
+  }
 
   function awaitTelegram(job) {
     clearTimeout(job.networkTimer);
@@ -133,7 +161,9 @@ async function start() {
     }, 30_000);
   }
 
-  function prompt(job, step) {
+  async function prompt(job, step) {
+    if (job.cancelled) throw problem(400, '登录已取消。');
+    await fs.writeFile(pendingFile, '', { mode: 0o600 });
     if (job.cancelled) throw problem(400, '登录已取消。');
     clearTimeout(job.networkTimer);
     stage = step;
@@ -147,13 +177,25 @@ async function start() {
   async function restore() {
     let config;
     try { config = JSON.parse(await fs.readFile(file, 'utf8')); }
-    catch (error) { if (error.code === 'ENOENT') return; throw error; }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      const pending = await fs.stat(pendingFile).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (pending) stage = 'interrupted';
+      return;
+    }
     const client = createTelegram(config);
     try {
       await client.connect();
       if (!await client.checkAuthorization()) throw problem(401, 'Telegram 会话已失效，请清除配置后重新登录。');
-      const channel = await publicChannel(client, config.channel);
-      current = { client, channel };
+      const account = await accountInfo(client);
+      let channel;
+      if (config.channel) {
+        try { channel = await publicChannel(client, config.channel); }
+        catch { message = '暂时无法读取已保存的频道。可以重新保存链接或选择其他频道。'; }
+      }
+      current = { client, channel, config, account };
       stage = 'ready';
     } finally {
       if (current?.client !== client) await client.disconnect().catch(() => {});
@@ -179,29 +221,19 @@ async function start() {
         onError: error => { throw error; },
       });
       if (job.cancelled) return;
-      const channel = await publicChannel(client, config.channel);
-      if (job.cancelled) return;
-      const temp = `${file}.${job.id}`;
-      try {
-        await fs.writeFile(temp, JSON.stringify({
-          id: config.id, hash: config.hash, channel: config.channel, session: client.session.save(),
-        }), { mode: 0o600, flag: 'wx' });
-        if (job.cancelled) return;
-        await fs.rename(temp, file);
-      } finally {
-        await fs.rm(temp, { force: true });
-      }
-      if (job.cancelled) {
-        await fs.rm(file, { force: true });
-        return;
-      }
-      current = { client, channel };
+      clearTimeout(job.networkTimer);
+      job.finishing = true;
+      const saved = { id: config.id, hash: config.hash, session: client.session.save() };
+      await saveConfig(saved);
+      current = { client, config: saved };
       stage = 'ready';
+      current.account = await accountInfo(client);
     } catch (error) {
       if (!job.cancelled) { stage = 'failed'; message = errorMessage(error); }
     } finally {
       clearTimeout(job.networkTimer);
       if (current?.client !== client) await client.disconnect().catch(() => {});
+      await fs.rm(pendingFile, { force: true }).catch(() => {});
       if (login === job) login = undefined;
     }
   }
@@ -209,10 +241,18 @@ async function start() {
   async function configure(action, body) {
     await beginRestore();
     if (action === 'status') return state();
+    if (action === 'reset' && !login && ['idle', 'interrupted'].includes(stage)) {
+      await fs.rm(pendingFile, { force: true });
+      stage = 'idle';
+      return state();
+    }
     if (action === 'start') {
       if (login || current) throw problem(409, '请先完成或取消当前登录。');
       const config = credentials(body);
-      const job = { id: randomBytes(12).toString('hex'), client: createTelegram(config), cancelled: false };
+      const job = {
+        client: createTelegram(config), cancelled: false,
+        phone: `${config.phone.slice(0, 3)}••••${config.phone.slice(-4)}`,
+      };
       login = job;
       stage = 'connecting';
       message = undefined;
@@ -223,13 +263,27 @@ async function start() {
       stage = 'connecting';
       awaitTelegram(login);
       login.answer(value);
-    } else if (action === 'cancel' && login) {
+    } else if (action === 'channel' && current) {
+      if (savingChannel) throw problem(409, '正在保存频道，请稍候。');
+      const username = channelFromLink(body.url);
+      const { client, config } = current;
+      savingChannel = true;
+      try {
+        const channel = await publicChannel(client, username);
+        const saved = { ...config, channel: username, legacyChannel: config.legacyChannel ?? config.channel ?? '' };
+        await saveConfig(saved);
+        Object.assign(current, { config: saved, channel });
+        message = undefined;
+      } finally {
+        savingChannel = false;
+      }
+    } else if (action === 'cancel' && login && !login.finishing) {
       login.cancelled = true;
       clearTimeout(login.networkTimer);
       login.reject?.();
       await login.client.disconnect().catch(() => {});
       stage = 'idle';
-    } else if (action === 'logout' && !login && (current || stage === 'failed')) {
+    } else if (action === 'logout' && !login && !savingChannel && (current || stage === 'failed')) {
       const client = current?.client;
       if (client) await client.invoke(new Api.auth.LogOut());
       await fs.rm(file, { force: true });
@@ -244,9 +298,12 @@ async function start() {
   }
 
   async function readMessage(id) {
-    if (!current || !/^[1-9]\d{0,9}$/.test(id) || Number(id) > 2147483647) return;
-    const { client, channel } = current;
-    const [result] = await client.getMessages(channel, { ids: [Number(id)] });
+    if (!current?.channel) return;
+    const { client, channel, config } = current;
+    const match = /^(?:([a-z][a-z0-9_]*)~)?([1-9]\d{0,9})$/i.exec(id);
+    if (!match || Number(match[2]) > 2147483647) return;
+    if ((match[1] ?? config.legacyChannel ?? config.channel) !== config.channel) return;
+    const [result] = await client.getMessages(channel, { ids: [Number(match[2])] });
     const video = videoOf(result);
     return video ? { client, message: result, ...video } : undefined;
   }
@@ -261,7 +318,7 @@ async function start() {
       list: [{ ...setupVideo, vod_content: `打开配置中心设置登录。 ${origin()}${settings}` }],
     };
     await beginRestore();
-    if (!current) return { list: action === 'search' ? [] : [setupVideo] };
+    if (!current?.channel) return { list: action === 'search' ? [] : [setupVideo] };
     if (action === 'detail' || action === 'play') {
       const id = String(body.id ?? '');
       const video = await readMessage(id);
@@ -270,7 +327,7 @@ async function start() {
         parse: 0, url: `${origin()}${spider}/proxy/${token}/${id}/video.mp4`,
       };
       return { list: [{
-        ...describeVideo(video.message, video.name), vod_play_from: 'Telegram',
+        ...describeVideo(video.message, video.name, id), vod_play_from: 'Telegram',
         vod_play_url: `播放$${id}`,
       }] };
     }
@@ -279,9 +336,11 @@ async function start() {
     if (page !== 1) return { list: [], pagecount: 1 };
     const query = action === 'search' ? String(body.wd || '').trim().slice(0, 100) : '';
     const list = [];
-    for await (const item of current.client.iterMessages(current.channel, { limit: 100, ...(query && { search: query }) })) {
+    const { client, channel, config } = current;
+    const legacy = (config.legacyChannel ?? config.channel) === config.channel;
+    for await (const item of client.iterMessages(channel, { limit: 100, ...(query && { search: query }) })) {
       const video = videoOf(item);
-      if (video) list.push(describeVideo(item, video.name));
+      if (video) list.push(describeVideo(item, video.name, legacy ? String(item.id) : `${config.channel}~${item.id}`));
       if (list.length >= 24) break;
     }
     return { list, pagecount: 1 };

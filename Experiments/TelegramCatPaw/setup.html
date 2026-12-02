@@ -4,80 +4,129 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Telegram 源设置</title>
 <style>
-:root{color-scheme:light dark;font:17px system-ui}body{max-width:33rem;margin:2rem auto;padding:0 1.1rem}h1{font-size:1.6rem}form,label{display:grid;gap:.45rem}form{gap:1rem}input,button{font:inherit;padding:.6rem;border-radius:.55rem}button{width:max-content}p{line-height:1.55}[hidden]{display:none!important}
+:root{color-scheme:light dark;font:17px system-ui}
+body{max-width:33rem;margin:2rem auto;padding:0 1rem}
+h1{font-size:1.6rem}h2{font-size:1.15rem;margin:0}p{margin:0;line-height:1.5;overflow-wrap:anywhere}
+section,form,label{display:grid;gap:.6rem}
+section{gap:1rem;margin:1rem 0;padding:1rem;border:1px solid GrayText;border-radius:1rem}
+form{gap:.85rem}small{color:GrayText}input,button{font:inherit;padding:.6rem;border-radius:.55rem}
+input{min-width:0}button{width:max-content;max-width:100%}
+.phone{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:.6rem}
+details button{margin-top:.75rem}[hidden]{display:none!important}
 </style>
 <h1>Telegram 源设置</h1>
-<p>在 my.telegram.org 申请 API ID 和 API Hash。凭据和会话保存在当前设备的源目录。使用第三方客户端登录可能触发 Telegram 账号限制。</p>
 <p id="status" role="status">正在读取设置…</p>
-<form id="setup" hidden>
-  <label>API ID <input name="id" inputmode="numeric" required></label>
-  <label>API Hash <input name="hash" type="password" autocomplete="off" required></label>
-  <label>手机号（含国家区号）<input name="phone" type="tel" placeholder="+86…" required></label>
-  <label>公开频道用户名<input name="channel" placeholder="@channel" required></label>
-  <button>发送验证码</button>
-</form>
-<form id="verify" hidden>
-  <label id="prompt">Telegram 验证码</label>
-  <input name="value" aria-labelledby="prompt" autocomplete="off" required>
-  <button>继续</button>
-</form>
-<button id="cancel" hidden>取消登录</button>
-<button id="logout" hidden>退出并清除配置</button>
+<section id="login" hidden>
+  <h2>Telegram 登录</h2>
+  <form id="setup" hidden>
+    <label for="phone">手机号（国家区号和号码）</label>
+    <div class="phone"><b aria-hidden="true">+</b><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="8613800138000" required></div>
+    <label>API ID <input name="id" inputmode="numeric" required></label>
+    <label>API Hash <input name="hash" type="password" autocomplete="off" required></label>
+    <small>在 my.telegram.org 申请 API 凭据。凭据和会话保存在本机的源目录。使用第三方客户端登录可能触发 Telegram 账号限制。</small>
+    <button>发送验证码</button>
+  </form>
+  <form id="verify" hidden>
+    <label for="answer" id="prompt">Telegram 验证码</label>
+    <input id="answer" name="value" required>
+    <button id="verify-button">验证并登录</button>
+  </form>
+  <button id="cancel" hidden>取消登录</button>
+  <button id="restart" hidden>返回登录</button>
+</section>
+<section id="channel" hidden>
+  <h2>频道</h2>
+  <p id="saved-channel"></p>
+  <form id="channel-form">
+    <label>公开频道链接<input name="url" type="url" autocapitalize="none" placeholder="https://t.me/example_channel" required></label>
+    <button>保存频道</button>
+  </form>
+</section>
+<section id="account" hidden>
+  <h2>Telegram 账号</h2>
+  <p id="identity"></p>
+  <small>API 凭据已保存在本机。</small>
+  <details><summary>账号管理</summary><button id="logout">退出登录并清除配置</button></details>
+</section>
 <script>
-const status = document.querySelector('#status');
-const setup = document.querySelector('#setup');
-const verify = document.querySelector('#verify');
-const prompt = document.querySelector('#prompt');
+const select = selector => document.querySelector(selector);
+const status = select('#status');
+const setup = select('#setup');
+const verify = select('#verify');
 const input = verify.elements.value;
-const cancel = document.querySelector('#cancel');
-const logout = document.querySelector('#logout');
-let stage;
+const channelForm = select('#channel-form');
+const waiting = ['connecting', 'code', 'password'];
+let stage, previousChannel, actionMessage;
 let revision = 0;
 let submitting = false;
-let actionError;
 async function call(action, payload = {}) {
   const response = await fetch(location.pathname + '/' + action, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(payload)
   });
+  if (response.status === 404) throw new Error('配置页已失效。请从映匣重新打开配置中心，先查看登录状态。');
   const result = await response.json();
   if (!response.ok) throw new Error(result.message);
   return result;
 }
 function render(result) {
-  if (stage !== result.stage) {
-    stage = result.stage;
+  const next = result.stage === 'idle' && [...waiting, 'interrupted'].includes(stage) ? 'interrupted' : result.stage;
+  if (stage !== next) {
+    stage = next;
+    actionMessage = undefined;
     input.value = '';
   }
+  const ready = stage === 'ready';
+  const password = stage === 'password';
+  select('#login').hidden = ready;
   setup.hidden = !['idle', 'failed'].includes(stage);
   verify.hidden = !['code', 'password'].includes(stage);
-  cancel.hidden = !['connecting', 'code', 'password'].includes(stage);
-  logout.hidden = !['ready', 'failed'].includes(stage);
-  prompt.textContent = stage === 'password' ? 'Telegram 两步验证密码' : 'Telegram 验证码';
-  input.type = stage === 'password' ? 'password' : 'text';
-  input.inputMode = stage === 'password' ? 'text' : 'numeric';
-  status.textContent = actionError || result.message || {
-    idle: '填写后开始登录。', connecting: '正在联系 Telegram，请稍候…',
-    code: '请输入 Telegram 发来的验证码。', password: '请输入两步验证密码。',
-    ready: '已登录。返回 Yingxia 刷新源并打开「最新」。',
+  select('#cancel').hidden = !result.canCancel || stage === 'interrupted';
+  select('#restart').hidden = stage !== 'interrupted';
+  select('#channel').hidden = select('#account').hidden = !ready;
+  select('#identity').textContent = [result.account?.name, result.account?.handle].filter(Boolean).join(' · ') || '已登录';
+  if (previousChannel !== result.channel) {
+    previousChannel = result.channel;
+    channelForm.elements.url.value = result.channel || '';
+  }
+  select('#saved-channel').textContent = result.channel ? '当前频道 · ' + result.channel : '尚未设置频道';
+  select('#prompt').textContent = password ? 'Telegram 两步验证密码' :
+    ['Telegram 验证码', result.phone].filter(Boolean).join(' · ');
+  select('#verify-button').textContent = password ? '确认密码' : '验证并登录';
+  input.type = password ? 'password' : 'text';
+  input.inputMode = password ? 'text' : 'numeric';
+  input.autocomplete = password ? 'off' : 'one-time-code';
+  status.textContent = actionMessage || result.message || {
+    idle: '未登录',
+    connecting: '正在联系 Telegram，请稍候…',
+    code: '等待验证码',
+    password: '等待两步验证',
+    ready: result.channel ? '已登录 · 返回映匣打开「最新」' : '已登录 · 请添加频道',
+    interrupted: '本次验证已中断，请返回登录。',
   }[stage] || '请重试。';
 }
 async function act(action, payload) {
   if (submitting) return;
   submitting = true;
   revision += 1;
-  actionError = undefined;
+  actionMessage = undefined;
   const buttons = document.querySelectorAll('button');
   buttons.forEach(button => button.disabled = true);
-  status.textContent = action === 'start' ? '正在提交并联系 Telegram…' : '处理中…';
+  status.textContent = action === 'channel' ? '正在检查频道…' : '正在处理…';
   try {
     const result = await call(action, payload);
     if (action === 'start') setup.elements.hash.value = '';
+    if (action === 'answer') input.value = '';
+    if (action === 'cancel' || action === 'logout' || action === 'reset') stage = undefined;
+    if (action === 'channel') {
+      channelForm.elements.url.value = result.channel;
+      actionMessage = '频道已保存 · 返回映匣打开「最新」';
+    }
     render(result);
   } catch (error) {
-    actionError = error.message;
-    status.textContent = actionError;
+    actionMessage = error.message;
+    status.textContent = actionMessage;
   } finally {
     submitting = false;
     buttons.forEach(button => button.disabled = false);
@@ -87,24 +136,34 @@ setup.onsubmit = event => {
   event.preventDefault();
   void act('start', Object.fromEntries(new FormData(setup)));
 };
+setup.elements.phone.oninput = () => {
+  const field = setup.elements.phone;
+  field.value = field.value.normalize('NFKC').replace(/[^0-9]/g, '');
+};
 verify.onsubmit = event => {
   event.preventDefault();
-  const value = input.value;
-  input.value = '';
-  void act('answer', {value});
+  void act('answer', {value: input.value});
 };
-cancel.onclick = () => void act('cancel');
-logout.onclick = () => void act('logout');
+channelForm.onsubmit = event => {
+  event.preventDefault();
+  void act('channel', {url: channelForm.elements.url.value});
+};
+select('#cancel').onclick = () => void act('cancel');
+select('#restart').onclick = () => void act('reset');
+select('#logout').onclick = () => {
+  if (confirm('退出此源的 Telegram 登录，并清除本机 API 凭据及频道？')) void act('logout');
+};
 async function poll() {
   const requestRevision = revision;
   try {
     if (submitting) return;
     const result = await call('status');
     if (requestRevision === revision && !submitting) render(result);
-  } catch (error) {
-    if (requestRevision === revision && !submitting && !actionError) status.textContent = error.message;
-  }
-  finally { setTimeout(poll, 1200); }
+  } catch {
+    if (requestRevision === revision && !submitting && !actionMessage) {
+      status.textContent = '配置页连接已断开。请从映匣重新打开配置中心，先查看登录状态。';
+    }
+  } finally { setTimeout(poll, 1200); }
 }
 void poll();
 </script>

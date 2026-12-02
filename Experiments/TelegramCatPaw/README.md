@@ -6,7 +6,7 @@
 
 在本目录运行 `npm ci` 和 `npm run build`，生成 `dist/index.js` 和 `dist/index.js.md5`。把两个文件放在同一个可由 Yingxia 访问的 HTTPS 静态目录，订阅地址填该目录下的 `index.js.md5`。源包不携带 Telegram 凭据。
 
-打开 Telegram 源，点「Telegram 源设置」卡片，再点详情页的「配置中心」。输入自己的 API ID、API Hash、带国家区号的手机号和公开频道用户名。按页面提示输入验证码和两步验证密码。完成后返回源，打开「最新」。
+打开 Telegram 源，点「Telegram 源设置」卡片，再点详情页的「配置中心」。输入自己的 API ID、API Hash 和带国家区号的手机号，页面已提供加号。按页面提示完成登录，然后保存完整的公开频道链接，返回源打开「最新」。更换频道会沿用现有会话。
 
 ## 当前范围
 
