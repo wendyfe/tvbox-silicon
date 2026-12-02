@@ -232,6 +232,8 @@ struct SourcesLibraryView: View {
     @ViewBuilder
     private func subscriptionSection(groups: [SourceGroup], collections: [SourceGroup]) -> some View {
         LibrarySection(id: "subscriptions", title: L10n.text("Subscriptions"), count: store.subscriptions.count,
+                       refresh: store.subscriptions.isEmpty ? nil : { Task { await store.refreshSubscriptions() } },
+                       refreshDisabled: store.importing,
                        action: (L10n.text("Add"), openAdd)) {
             if store.subscriptions.isEmpty && collections.isEmpty {
                 LibraryEmptyCard(symbol: "k-rss-indigo",
@@ -282,6 +284,8 @@ struct SourcesLibraryView: View {
             Button { open { Self.settingsPage(entry) } } label: {
                 Label(L10n.text("Subscription Settings"), systemImage: "slider.horizontal.3")
             }
+            // tvOS has no pasteboard.
+            #if !os(tvOS)
             Button {
                 // The address the row stands for, to share or paste elsewhere (#3466).
                 #if os(macOS)
@@ -293,6 +297,7 @@ struct SourcesLibraryView: View {
             } label: {
                 Label(L10n.text("Copy"), systemImage: "doc.on.doc")
             }
+            #endif
             Button(role: .destructive) { removing = entry } label: { Label(L10n.text("Remove"), systemImage: "trash") }
                 .tint(.red)
     }
@@ -470,6 +475,8 @@ struct SourcesLibraryView: View {
                     Label(L10n.text(source.enabled ? "Turn Off" : "Turn On"), systemImage: source.enabled ? "pause.circle" : "play.circle")
                 }
             }
+            // tvOS has no pasteboard.
+            #if !os(tvOS)
             Button {
                 // The entry's own identifier: the list's address, or the source's id, to share elsewhere (#3501).
                 #if os(macOS)
@@ -481,6 +488,7 @@ struct SourcesLibraryView: View {
             } label: {
                 Label(L10n.text("Copy"), systemImage: "doc.on.doc")
             }
+            #endif
             Button(role: .destructive) { extra.remove() } label: { Label(L10n.text("Remove"), systemImage: "trash") }
                 .tint(.red)
     }
@@ -1059,6 +1067,9 @@ private struct LibrarySection<Content: View>: View {
     let title: String
     var count: Int? = nil
     var countLabel: String? = nil
+    /// A Refresh All button beside the action, on the iPhone and iPad, where the toolbar has none.
+    var refresh: (() -> Void)? = nil
+    var refreshDisabled = false
     var action: (String, () -> Void)? = nil
     var footer: String? = nil
     @ViewBuilder var content: Content
@@ -1072,6 +1083,16 @@ private struct LibrarySection<Content: View>: View {
                     Text("\(count)").font(countFont).monospacedDigit().foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
+                #if os(iOS)
+                if let refresh {
+                    Button(action: refresh) { Label(L10n.text("Refresh All"), systemImage: "arrow.clockwise").font(LibraryFont.subheadline.weight(.semibold)) }
+                        .buttonStyle(.borderless)
+                        .tint(.secondary)
+                        .disabled(refreshDisabled)
+                        .accessibilityIdentifier("sources.header.refreshAll")
+                        .padding(.trailing, 6)
+                }
+                #endif
                 #if !os(tvOS)
                 if let action {
                     Button(action: action.1) { Label(action.0, systemImage: "plus").font(LibraryFont.subheadline.weight(.semibold)) }

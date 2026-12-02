@@ -2585,6 +2585,7 @@ struct VideoDetailView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dismiss) private var dismiss
     @Environment(Store.self) private var store
+    @Environment(\.openRoute) private var openRoute
     let video: Video
     let client: CatalogClient
     /// Opened from Continue Watching: on an iPhone the page resumes it at once.
@@ -2659,6 +2660,8 @@ struct VideoDetailView: View {
     @State private var playbackIssue: PlaybackIssue?
     /// A drive sign-in the source's CatPawOpen bundle runs itself, with its own code (`CatPawSignIn`).
     @State private var bundleSignIn: BundleSignIn?
+    /// The app's own sign-in for a drive whose login expired, offered from the playback banner (#3514).
+    @State private var ownDriveSignIn: CloudProvider?
     @State private var choosingDownloads = false
     /// How many episodes were just queued, shown briefly under the header.
     @State private var queuedNotice: Int?
@@ -2777,6 +2780,16 @@ struct VideoDetailView: View {
         #else
         .sheet(item: $bundleSignIn) { pending in
             CatPawSignInView(client: client, provider: pending.provider) { retryAfterSignIn() }
+        }
+        #endif
+        // The app's own sign-in for a drive whose login expired, offered from the playback banner (#3514).
+        #if os(tvOS)
+        .fullScreenCover(item: $ownDriveSignIn) { drive in
+            ownDriveSignInView(drive)
+        }
+        #else
+        .sheet(item: $ownDriveSignIn) { drive in
+            ownDriveSignInView(drive)
         }
         #endif
         .downloadPicker(isPresented: $choosingDownloads) {
@@ -2962,6 +2975,11 @@ struct VideoDetailView: View {
                             }
                             .settingsButton(prominent: true)
                             .accessibilityIdentifier("playbackIssue.bundleSignIn")
+                        }
+                        if let drive = issue.ownSignIn {
+                            Button(L10n.text("Sign In to %@", drive.name)) { ownDriveSignIn = drive }
+                                .settingsButton(prominent: true)
+                                .accessibilityIdentifier("playbackIssue.ownDriveSignIn")
                         }
                         Button(L10n.text("Retry")) { startRequest { await play(issue.episode) } }
                             .settingsButton(prominent: issue.signIn == nil)
@@ -3398,21 +3416,31 @@ struct VideoDetailView: View {
             .frame(height: bannerHeight)
     }
     /// The source's own tags (`vod_tag` / `vod_class` / `type_name`, folded into
-    /// `Video.category`): tappable capsules that search the same tag across
-    /// sources (#3222). The `folder` driver marker is not a tag. Same-type search
-    /// provided by the source itself is what #1354 asked for; this only asks the
-    /// source to return `vod_tag`.
+    /// `Video.category`): tappable capsules that open the tag's listing on this
+    /// source when it maps tags to category ids (`vod_tag_ids`, #3645) — a site's
+    /// tags are category ids (tid), and a global search only finds titles whose
+    /// name happens to contain the word — and that search the same tag across
+    /// sources otherwise (#3222). The `folder` driver marker is not a tag.
     private var tagCapsules: some View {
         // Sources separate tags with commas, slashes or 、, and type_name often repeats a vod_class tag: each shows once.
         var seen = Set<String>()
         let tags = (video.category ?? "").split(whereSeparator: { ",，/、|".contains($0) })
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty && $0 != "folder" && seen.insert($0).inserted }
+        // The detail answer is fresher than the listing's and usually carries `vod_tag_ids` itself.
+        let ids = detail?.tagIDs ?? video.tagIDs
         return Group {
             if !tags.isEmpty {
                 ChipRow {
                     ForEach(tags, id: \.self) { tag in
-                        Chip(title: tag) { store.searchVideos(tag) }
+                        Chip(title: tag) {
+                            if let id = ids?[tag] {
+                                openRoute?(Route { AnyView(SiteView(site: client.site, origin: client.origin, jarURL: client.jarURL,
+                                                                   category: TVCore.Category(id: id, name: tag))) })
+                            } else {
+                                store.searchVideos(tag)
+                            }
+                        }
                     }
                 }
             }
@@ -3723,13 +3751,52 @@ struct VideoDetailView: View {
     private func retryAfterSignIn() {
         if let episode = playbackIssue?.episode { startRequest { await play(episode) } }
     }
+    /// The app's own sign-in for a drive, as `CatPawSignInView` shows it for a bundle without one of its own: the web
+    /// page on a phone, else the code to scan. Playback resumes once the drive is signed in (#3514).
+    @ViewBuilder private func ownDriveSignInView(_ drive: CloudProvider) -> some View {
+        #if os(iOS)
+        if let service = WebSignIn(rawValue: drive.rawValue) {
+            WebSignInView(service: service, signedIn: { retryAfterSignIn() }) { CloudQRLoginView(drive: drive.qrDrive, signedIn: { retryAfterSignIn() }) }
+        } else {
+            CloudQRLoginView(drive: drive.qrDrive, signedIn: { retryAfterSignIn() })
+        }
+        #else
+        CloudQRLoginView(drive: drive.qrDrive, signedIn: { retryAfterSignIn() })
+        #endif
+    }
+    /// A drive whose own sign-in has expired, from a plugin's error, or nil. Only messages that name a drive and say
+    /// its sign-in is gone count ("夸克 Cookie 已失效，请重新登录", #3514) — not a drive's other failures ("百度网盘分享已失效").
+    /// Only the drives the app signs in to itself are offered; 123pan, Guangya and Xunlei are left out.
+    private static func expiredDrive(in message: String) -> CloudProvider? {
+        let loginGone = message.range(of: "cookie", options: .caseInsensitive) != nil
+            || message.contains("重新登录") || message.contains("重新登陆")
+            || message.contains("登录已") || message.contains("登陆已")
+            || message.contains("登录过期") || message.contains("登陆过期")
+            || message.contains("请登录") || message.contains("请登陆")
+            || message.contains("登录状态")
+        guard loginGone else { return nil }
+        let lower = message.lowercased()
+        let drives: [(names: [String], provider: CloudProvider)] = [
+            (["夸克", "quark"], .quark),
+            (["uc网盘", "uc cookie", "uc登录", "uc登陆", "优汐"], .uc),
+            (["百度", "baidu"], .baidu),
+            (["115"], .pan115),
+            (["阿里", "aliyun"], .aliyun),
+            (["天翼"], .tianyi),
+        ]
+        return drives.first { $0.names.contains { lower.contains($0.lowercased()) } }?.provider
+    }
     private func fail(_ episode: Episode, _ error: Error) {
         guard !Task.isCancelled, !(error is CancellationError) else { return }
         // A CatPawOpen bundle without a drive's sign-in sends the viewer to its config center ("请先去配置中心登录夸克"):
         // its own sign-in for that drive runs here instead.
         let provider = client.site.isCatPawOpen ? CatPawSignIn.provider(for: error.localizedDescription) : nil
+        // Otherwise a drive whose own login expired ("夸克 Cookie 已失效，请重新登录") offers the app's own sign-in for
+        // that drive instead — the plugin has no sign-in of its own to run (#3514). Routing such a source through the
+        // bundle's sign-in would fail, so the `isCatPawOpen` gate stays.
+        let ownDrive = provider == nil ? Self.expiredDrive(in: error.localizedDescription) : nil
         // A drive that needs signing in is expected, not a failure to report.
-        if provider == nil && !(error is CloudDriveLoginRequired) {
+        if provider == nil && ownDrive == nil && !(error is CloudDriveLoginRequired) {
             Diagnostics.shared.failure("catalog", "play \(client.reportContext) flag=\(episode.flag)", error)
         }
         withAnimation(.smooth(duration: 0.25)) {
@@ -3739,6 +3806,8 @@ struct VideoDetailView: View {
                     ? L10n.text("You're signed in to UC, but this source plays UC accounts without premium through UC's TV app, which needs a token of its own. Get it once with the UC Browser app, or choose another line.")
                     : L10n.text("This source needs your %@ account for this line. Sign in with its code, and the episode plays.", CatPawSignIn.driveName(provider))
                 playbackIssue = PlaybackIssue(episode: episode, message: message, signIn: provider)
+            } else if let ownDrive {
+                playbackIssue = PlaybackIssue(episode: episode, message: error.localizedDescription, ownSignIn: ownDrive)
             } else {
                 // Other plugins say in their own words what their sign-in needs.
                 playbackIssue = PlaybackIssue(episode: episode, message: error.localizedDescription)
@@ -4198,7 +4267,13 @@ extension VideoDetailView {
                 selectedFlag = flag; episodePage = nil
                 guard watchChannel != nil, let episodes = detail?.episodes else { return }
                 let playing = episodes.first { $0.id == currentEpisodeID }
-                let same = episodes.first { $0.flag == flag && $0.name == playing?.name } ?? episodes.first { $0.flag == flag }
+                // The same episode on the new line, by the same rules automatic line fallback uses (#2560):
+                // exact name, else episode number (drive files name episodes by file), else a single-episode
+                // film — so switching lines keeps the episode instead of restarting at the first one (#3651, #3517).
+                let same = (watchChannel?.historyContext ?? watchHistory?.context)
+                    .flatMap { EpisodePlaylist(episodes).alternates(for: $0).first { $0.flag == flag } }
+                    ?? episodes.first { $0.flag == flag && $0.name == playing?.name }
+                    ?? episodes.first { $0.flag == flag }
                 if let same, same.id != currentEpisodeID { startRequest { await play(same) } }
             }
             // Edge to edge and unclipped, like the episodes, so the strip doesn't cut the chips' glass shadow (#293).
@@ -4265,7 +4340,10 @@ extension VideoDetailView {
                 if loadingEpisode == episode.id { ProgressView().appControlSize(.small) }
                 VStack(alignment: compact ? .center : .leading, spacing: 1) {
                     // With the small line under it, a long name keeps to one line so the card keeps its height.
-                    Text(episodeTitle(episode)).lineLimit(compact || detail != nil ? 1 : 2)
+                    // Cut in the middle, not at the tail: drive filenames share a long common head and differ at
+                    // the tail ("2026.09.04-花少世界…第1期上"), so tail truncation made episodes indistinguishable
+                    // (#3574; same trick as poster titles, #3244).
+                    Text(episodeTitle(episode)).lineLimit(compact || detail != nil ? 1 : 2).truncationMode(.middle)
                         .multilineTextAlignment(compact ? .center : .leading)
                     if let detail { EpisodeFileDetail(text: detail) }
                 }
@@ -4438,6 +4516,9 @@ extension VideoDetailView {
         .fullScreenCover(item: $bundleSignIn) { pending in
             CatPawSignInView(client: client, provider: pending.provider) { retryAfterSignIn() }
         }
+        .fullScreenCover(item: $ownDriveSignIn) { drive in
+            ownDriveSignInView(drive)
+        }
         #else
         .sheet(isPresented: $showsAllEpisodes) { allEpisodes }
         #if os(iOS)
@@ -4445,6 +4526,9 @@ extension VideoDetailView {
         #endif
         .sheet(item: $bundleSignIn) { pending in
             CatPawSignInView(client: client, provider: pending.provider) { retryAfterSignIn() }
+        }
+        .sheet(item: $ownDriveSignIn) { drive in
+            ownDriveSignInView(drive)
         }
         #endif
         .confirmationDialog(L10n.text("Choose quality"), isPresented: $choosingQuality, titleVisibility: .visible) {
@@ -4827,6 +4911,8 @@ private struct PlaybackIssue {
     let message: String
     /// A sign-in the source's CatPawOpen bundle runs itself (`CatPawSignIn.provider(for:)`).
     var signIn: String? = nil
+    /// The app's own sign-in for a drive whose login expired, for sources whose plugin has no sign-in of its own (#3514).
+    var ownSignIn: CloudProvider? = nil
 }
 
 private struct BundleSignIn: Identifiable {

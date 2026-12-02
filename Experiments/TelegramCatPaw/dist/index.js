@@ -36210,15 +36210,15 @@ var require_setup = __commonJS({
 }
 * { box-sizing: border-box; }
 body { max-width: 36rem; margin: 0 auto; padding: 1.75rem 1rem 2rem; background: var(--background); color: var(--ink); }
-header { padding: .25rem .25rem .8rem; }
-h1 { margin: 0 0 .65rem; font-size: 1.85rem; letter-spacing: -.025em; }
+header { padding: .25rem .25rem .8rem; text-align: center; }
+h1 { margin: 0 0 .45rem; font-size: 1.25rem; font-weight: 700; }
 h2 { margin: 0; font-size: 1.15rem; }
 h3 { margin: 0; font-size: 1rem; }
 p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
 small { color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
-#status { display: inline-block; max-width: 100%; background: var(--tint); color: var(--accent); border-radius: 1rem; padding: .5rem .75rem; font-size: .875rem; }
+#status { color: var(--muted); font-size: .875rem; }
 section, form, label { display: grid; gap: .65rem; }
-section { gap: 1rem; margin: .75rem 0; padding: 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 1.4rem; }
+section { gap: .9rem; margin: .75rem 0; padding: 1rem; background: var(--surface); border-radius: 1.25rem; }
 form { gap: .85rem; }
 label { gap: .35rem; font-weight: 600; }
 input, button { font: inherit; min-height: 44px; border-radius: .8rem; }
@@ -36233,11 +36233,15 @@ details summary { cursor: pointer; padding-block: .65rem; color: var(--accent); 
 details > button { margin-top: .35rem; }
 #saved-channel { font-size: .875rem; color: var(--muted); }
 #channels { margin: 0; padding: 0; list-style: none; }
-#channels li { padding: .7rem 0; border-bottom: 1px solid var(--line); }
-.channel-row { display: flex; align-items: center; gap: .7rem; min-width: 0; }
+#channels li + li { border-top: 1px solid var(--line); }
+.channel-row { display: flex; align-items: center; gap: .7rem; min-width: 0; color: var(--ink); list-style: none; }
+.channel-row::-webkit-details-marker { display: none; }
+.channel-row::after { content: ''; width: .45rem; height: .45rem; border: solid var(--muted); border-width: 0 2px 2px 0; margin: 0 .25rem 0 auto; transform: rotate(-45deg); flex: none; }
+details[open] > .channel-row::after { transform: rotate(45deg); }
 .channel-icon { display: grid; place-items: center; width: 2.65rem; height: 2.65rem; flex: none; border-radius: .85rem; background: var(--tint); color: var(--accent); font-weight: 700; }
 .channel-info { display: grid; min-width: 0; gap: .15rem; overflow-wrap: anywhere; }
 #channels .rename { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
+.channel-actions { padding: .25rem 0 .65rem; }
 [hidden], #channels:empty { display: none !important; }
 </style>
 <header>
@@ -36330,7 +36334,7 @@ function render(result) {
       label.textContent = shortName || title || '@' + name;
       const link = document.createElement('small');
       link.textContent = shortName && title && shortName !== title ? title + ' \xB7 ' + url : url;
-      const heading = document.createElement('div');
+      const heading = document.createElement('summary');
       heading.className = 'channel-row';
       const icon = document.createElement('span');
       icon.className = 'channel-icon';
@@ -36362,10 +36366,11 @@ function render(result) {
         if (confirm('\u79FB\u9664\u9891\u9053 @' + name + '\uFF1F')) void act('remove-channel', {url});
       };
       const manage = document.createElement('details');
-      const summary = document.createElement('summary');
-      summary.textContent = '\u7BA1\u7406\u9891\u9053';
-      manage.append(summary, rename, remove);
-      row.append(heading, manage);
+      const actions = document.createElement('div');
+      actions.className = 'channel-actions';
+      actions.append(rename, remove);
+      manage.append(heading, actions);
+      row.append(manage);
       return row;
     }));
   }

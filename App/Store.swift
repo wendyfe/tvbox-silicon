@@ -151,6 +151,14 @@ import TVCore
     var precacheSize: Int {
         didSet { if persistsChanges { defaults.set(precacheSize, forKey: "precacheNextMegabytes") } }
     }
+    /// Playback reaches this percentage before the next episode's beginning is fetched, as Senplayer's
+    /// precache does: fast-forwards and abandoned episodes pull nothing.
+    var precacheProgress: Int {
+        didSet { if persistsChanges { defaults.set(precacheProgress, forKey: "precacheNextProgress") } }
+    }
+    /// The progress percentages the player's menu offers.
+    static let precacheProgressOptions = [50, 70, 90]
+    @ObservationIgnored private var precacheFor: (episode: Episode, at: Date)?
     private var episodeRequest = UUID()
     private var episodeTask: Task<Void, Never>?
     /// The next episode's stream, resolved while a short episode plays (#1021, #900): Next, the end of the episode and
@@ -181,7 +189,7 @@ import TVCore
     }
     /// Where the app opens: the launch page, unless it is hidden now (Music before extras, Manga or Novels with no
     /// list), which would open on a tab that isn't there.
-    private var openingSection: AppSection {
+    var openingSection: AppSection {
         launchSection.flatMap { hiddenSections.contains($0) ? nil : $0 } ?? .home
     }
     /// The Mac sidebar folds away while the manga reader fills the window, and comes back when it closes.
@@ -341,6 +349,7 @@ import TVCore
         autoPlayNext = library.defaults.object(forKey: "autoPlayNextEpisode") == nil || library.defaults.bool(forKey: "autoPlayNextEpisode")
         precacheNext = library.defaults.object(forKey: "precacheNextEpisode") == nil || library.defaults.bool(forKey: "precacheNextEpisode")
         precacheSize = library.defaults.object(forKey: "precacheNextMegabytes") == nil ? StreamPrecache.defaultMegabytes : max(1, library.defaults.integer(forKey: "precacheNextMegabytes"))
+        precacheProgress = library.defaults.object(forKey: "precacheNextProgress") == nil ? StreamPrecache.defaultProgress : min(95, max(10, library.defaults.integer(forKey: "precacheNextProgress")))
         guideAddresses = library.defaults.dictionary(forKey: "liveGuideAddresses") as? [String: String] ?? [:]
         subscriptionAddress = ""
         loadSubscriptions(resetting: false)
@@ -371,6 +380,10 @@ import TVCore
         if profile.isMain { setUpCloudSync() } else { cloudSync?.isSuspended = true }
         // The launch page (#1673), now that every list that hides a section is read.
         section = openingSection
+        // Update on Launch (#3710): opening a profile runs this, but the app's own launch never did,
+        // so the setting only took effect after a profile switch. A switch right after launch is a
+        // no-op here: both calls guard on `importing`, and `openProfile` refuses the current profile.
+        Task { await restoreSubscription(); await autoUpdateSubscriptions() }
     }
     /// Reads the open profile's subscription list and the saved copy of each, then merges them.
     private func loadSubscriptions(resetting: Bool) {
@@ -438,6 +451,7 @@ import TVCore
         autoPlayNext = library.defaults.object(forKey: "autoPlayNextEpisode") == nil || library.defaults.bool(forKey: "autoPlayNextEpisode")
         precacheNext = library.defaults.object(forKey: "precacheNextEpisode") == nil || library.defaults.bool(forKey: "precacheNextEpisode")
         precacheSize = library.defaults.object(forKey: "precacheNextMegabytes") == nil ? StreamPrecache.defaultMegabytes : max(1, library.defaults.integer(forKey: "precacheNextMegabytes"))
+        precacheProgress = library.defaults.object(forKey: "precacheNextProgress") == nil ? StreamPrecache.defaultProgress : min(95, max(10, library.defaults.integer(forKey: "precacheNextProgress")))
         guideAddresses = library.defaults.dictionary(forKey: "liveGuideAddresses") as? [String: String] ?? [:]
         subscriptionAddress = ""; subscriptionName = ""; error = nil; notice = nil; importError = nil
         // The new lists' revisions can match the old ones', so the cached rows go by hand.
@@ -901,7 +915,7 @@ import TVCore
         let results = await withTaskGroup(of: (SubscriptionEntry, Result<SubscriptionImport, any Error>).self) { group in
             for entry in entries {
                 group.addTask {
-                    do { return (entry, .success(try await http.subscriptionImport(WebAddress.resolve(entry.address)))) }
+                    do { return (entry, .success(try await http.subscriptionImport(WebAddress.resolve(entry.address), fresh: true))) }
                     catch { return (entry, .failure(error)) }
                 }
             }
@@ -1123,6 +1137,7 @@ import TVCore
                 autoPlayNext = defaults.object(forKey: "autoPlayNextEpisode") == nil || defaults.bool(forKey: "autoPlayNextEpisode")
                 precacheNext = defaults.object(forKey: "precacheNextEpisode") == nil || defaults.bool(forKey: "precacheNextEpisode")
                 precacheSize = defaults.object(forKey: "precacheNextMegabytes") == nil ? StreamPrecache.defaultMegabytes : max(1, defaults.integer(forKey: "precacheNextMegabytes"))
+                precacheProgress = defaults.object(forKey: "precacheNextProgress") == nil ? StreamPrecache.defaultProgress : min(95, max(10, defaults.integer(forKey: "precacheNextProgress")))
                 guideAddresses = defaults.dictionary(forKey: "liveGuideAddresses") as? [String: String] ?? [:]
                 launchSection = AppSection(rawValue: defaults.string(forKey: "launchSection") ?? "")
             } else {
@@ -1438,9 +1453,6 @@ import TVCore
                 guard !Task.isCancelled, let self else { return }
                 self.nextAhead = (next, resolved, Date())
                 Diagnostics.shared.record(.info, "catalog", "next episode resolved ahead flag=\(next.flag)")
-                if self.precacheNext {
-                    Task { await StreamPrecache.shared.warm(resolved.url, headers: resolved.headers, megabytes: self.precacheSize) }
-                }
             } catch {
                 if !(error is CancellationError) {
                     Diagnostics.shared.record(.warning, "catalog", "next episode not resolved ahead \(Diagnostics.describe(error))")
@@ -1449,6 +1461,37 @@ import TVCore
             if self?.nextAheadTask?.episode == next { self?.nextAheadTask = nil }
         }
         nextAheadTask = (next, task)
+    }
+
+    /// Playback past the chosen progress resolves the next episode — the queue and Next use it too, only
+    /// earlier than the end of the episode — and begins fetching its beginning (`StreamPrecache`).
+    func precacheNextAhead(after channel: Channel, position: Double, duration: Double) {
+        guard precacheNext, autoPlayNext, playing == channel, duration > 0,
+              position >= duration * Double(precacheProgress) / 100,
+              let catalog = catalog(for: channel), let next = nextEpisode(after: channel) else { return }
+        if let precacheFor, precacheFor.episode == next, Date().timeIntervalSince(precacheFor.at) < Self.nextAheadLifetime { return }
+        if nextAheadTask?.episode == next { return }   // already resolving; it is fetched on a later tick
+        precacheFor = (next, Date())
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let resolved: Channel
+                if let ahead = nextAhead, ahead.episode == next, Date().timeIntervalSince(ahead.at) < Self.nextAheadLifetime {
+                    resolved = ahead.resolved
+                } else {
+                    resolved = try await catalog.client.playback(next)
+                    guard playing == channel, !Task.isCancelled else { return }
+                    // Held for the queue and Next, which asked the source only near the end before.
+                    if nextAhead?.episode != next { nextAhead = (next, resolved, Date()) }
+                }
+                guard precacheNext else { return }
+                await StreamPrecache.shared.warm(resolved.url, headers: resolved.headers, megabytes: precacheSize)
+                Diagnostics.shared.record(.info, "catalog", "next episode precached at \(precacheProgress)% flag=\(next.flag)")
+            } catch {
+                precacheFor = nil
+                if !(error is CancellationError) { Diagnostics.shared.record(.warning, "catalog", "next episode not precached \(Diagnostics.describe(error))") }
+            }
+        }
     }
 
     /// The stream resolved ahead for `episode`, waiting for one still on its way; nil when there is none, or it is too

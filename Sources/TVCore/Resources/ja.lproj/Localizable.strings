@@ -678,12 +678,16 @@
 "Auto-play next episode" = "次のエピソードを自動再生";
 "Precache next episode" = "次のエピソードを先読み";
 "Precache Size" = "先読みサイズ";
+"Precache Progress" = "先読み開始進捗";
 
 // Player episodes
 "Previous Episode" = "前のエピソード";
 "Next Episode" = "次のエピソード";
 
 "Episode %@" = "エピソード %@";
+"New Episode Alerts" = "新エピソードのお知らせ";
+"New Episodes" = "新エピソード";
+"%@ shows have new episodes" = "%@ 件の作品に新エピソードがあります";
 "Episode %1$@" = "第%1$@話";
 "Episodes %1$@–%2$@" = "第%1$@-%2$@話";
 "Live-action Drama" = "実写ドラマ";
@@ -1015,13 +1019,14 @@
 "%@ hasn't prepared a version of this video that Apple devices can play." = "%@ はこのビデオの Apple デバイスで再生できる版をまだ用意していません。";
 "%@ says: %@" = "%@：%@";
 "%@ didn't accept the user name and password." = "%@ はこのユーザ名とパスワードを受け付けませんでした。";
+"%@ didn't accept the access token." = "%@ はこのアクセストークンを受け付けませんでした。";
 "%@ uses a certificate this device doesn't trust, for example a self-signed one. Use the server's http:// address, or give the server a trusted certificate." = "%@ の証明書はこのデバイスで信頼されていません（自己署名証明書など）。サーバの http:// アドレスを使うか、サーバに信頼された証明書を設定してください。";
 "Added the AList server %@. Browse it in Cloud Files." = "AList サーバ %@ を追加しました。クラウドファイルで閲覧できます。";
 "Added %lld AList servers. Browse them in Cloud Files." = "AList サーバを %lld 台追加しました。クラウドファイルで閲覧できます。";
 "This address is now an AList server. Add it again to browse it in Cloud Files." = "このアドレスは現在 AList サーバです。追加し直すとクラウドファイルで閲覧できます。";
 "Sign in to Quark, UC, 115 or Baidu Netdisk under Cloud Drive Accounts to browse their files here." = "クラウドドライブのアカウントで Quark、UC、115 または Baidu Netdisk にサインインすると、ここでファイルを閲覧できます。";
 "This file no longer exists." = "このファイルはもう存在しません。";
-"Add an AList or OpenList server, a NAS's WebDAV share, an Emby or Jellyfin server, or an fnOS NAS's media library, by the address you open it at. Pasting an AList address, or a TVBox AList configuration, in Add Subscription adds servers too." = "AList・OpenList サーバ、NAS の WebDAV 共有、Emby・Jellyfin サーバ、飛牛 fnOS の飛牛影視は、開くときのアドレスで追加します。AList のアドレスや TVBox の AList 設定を「配信設定を追加」に貼り付けても追加できます。";
+"Add an AList or OpenList server, a NAS's WebDAV or SMB share, an Emby or Jellyfin server, or an fnOS NAS's media library, by the address you open it at. Pasting an AList address, or a TVBox AList configuration, in Add Subscription adds servers too." = "AList・OpenList サーバ、NAS の WebDAV・SMB 共有、Emby・Jellyfin サーバ、飛牛 fnOS の飛牛影視は、開くときのアドレスで追加します。AList のアドレスや TVBox の AList 設定を「配信設定を追加」に貼り付けても追加できます。";
 "Edit Server" = "サーバを編集";
 "Remove Server" = "サーバを削除";
 "Add Server" = "サーバを追加";
@@ -1032,12 +1037,15 @@
 "Password" = "パスワード";
 "Open" = "開く";
 "Enter the password for %@." = "「%@」のパスワードを入力してください。";
-"The server's address, such as http://192.168.1.10:5244 for AList, http://192.168.1.10:8096 for Emby or Jellyfin, http://192.168.1.10:5666 for fnOS, or the WebDAV address your NAS shows. Add a folder after an AList or WebDAV address to start there. Emby, Jellyfin and fnOS always want the user name; the others only when they don't let guests browse." = "サーバのアドレスです（例：AList なら http://192.168.1.10:5244、Emby・Jellyfin なら http://192.168.1.10:8096、飛牛 fnOS なら http://192.168.1.10:5666、NAS なら表示される WebDAV のアドレス）。AList や WebDAV のアドレスの後ろにフォルダを付けると、そこから閲覧を始めます。Emby、Jellyfin、飛牛 fnOS では常にユーザ名が必要です。それ以外は、ゲストに閲覧を許可していないサーバの場合のみ必要です。";
+"The server's address, such as http://192.168.1.10:5244 for AList, http://192.168.1.10:8096 for Emby or Jellyfin, http://192.168.1.10:5666 for fnOS, http://192.168.1.10:32400 for Plex, the WebDAV address your NAS shows, or smb://192.168.1.10 for an SMB share. Add a folder after an AList, WebDAV or SMB address to start there. Emby, Jellyfin and fnOS always want the user name; a Plex server wants its access token in place of a password; the others only when they don't let guests browse." = "サーバのアドレスです（例：AList なら http://192.168.1.10:5244、Emby・Jellyfin なら http://192.168.1.10:8096、飛牛 fnOS なら http://192.168.1.10:5666、Plex なら http://192.168.1.10:32400、NAS なら表示される WebDAV のアドレス、SMB 共有なら smb://192.168.1.10）。AList、WebDAV、SMB のアドレスの後ろにフォルダを付けると、そこから閲覧を始めます。Emby、Jellyfin、飛牛 fnOS では常にユーザ名が必要です。Plex ではパスワードの代わりにアクセストークンが必要です。それ以外は、ゲストに閲覧を許可していないサーバの場合のみ必要です。";
 "Address" = "アドレス";
 "Name (Optional)" = "名前（省略可）";
 "User Name (Optional)" = "ユーザ名（省略可）";
 "Password (Optional)" = "パスワード（省略可）";
-"No AList, WebDAV, Emby, Jellyfin or fnOS server answered at this address." = "このアドレスで応答する AList、WebDAV、Emby、Jellyfin、飛牛 fnOS サーバがありません。";
+"No AList, WebDAV, Emby, Jellyfin, Plex or fnOS server answered at this address." = "このアドレスで応答する AList、WebDAV、Emby、Jellyfin、Plex、飛牛 fnOS サーバがありません。";
+"Access Token" = "アクセストークン";
+"A Plex server doesn't take a password. Enter its access token instead." = "Plex サーバはパスワードを使いません。代わりにアクセストークンを入力してください。";
+"In Plex Web, open an item and choose Get Info, then View XML: the token (X-Plex-Token) is in the address it shows." = "Plex Web でアイテムを開き、「情報を取得」→「XML を表示」の順に選ぶと、表示されるアドレスにトークン（X-Plex-Token）が含まれています。";
 "This server doesn't let guests browse. Enter a user name and password." = "このサーバはゲストの閲覧を許可していません。ユーザ名とパスワードを入力してください。";
 "Sign in to Quark and UC on their official page. Yingxia stores the login on this Mac." = "Quark と UC は公式ページでサインインします。映匣はログイン情報をこの Mac に保存します。";
 "Sign in on the drive's own page, or scan a code with the drive's app on another phone. Yingxia keeps the sign-in on this device." = "ドライブの公式ページでサインインするか、別のスマートフォンのドライブアプリでコードをスキャンします。映匣はログイン情報をこのデバイスに保存します。";
@@ -1092,6 +1100,8 @@
 "Slide for Brightness and Volume" = "スライドで明るさと音量を調整";
 "Tab Bar Labels" = "タブバーのラベル";
 "Launch Page" = "起動ページ";
+"Back Stays in the App" = "戻るでアプリを終了しない";
+"Back on the sidebar goes to the launch page instead of leaving. Press the TV button to leave." = "サイドバーで戻るを押すと、アプリを終了せずに起動ページに戻ります。終了するには TV ボタンを押します。";
 "Collapse Tab Bar When Scrolling" = "スクロール時にタブバーを縮小";
 "Off shows only the icons in the tab bar along the bottom." = "オフにすると、下部のタブバーにアイコンだけを表示します。";
 "Slide up or down on the left of the video to change the brightness, or on the right to change the volume." = "動画の左側を上下にスライドすると明るさ、右側では音量を調整できます。";
@@ -1867,7 +1877,6 @@
 "The archive uses a kind of ZIP that isn't supported." = "このアーカイブの ZIP 形式には対応していません。";
 "The archive holds no SRT, WebVTT or ASS files." = "アーカイブに SRT、WebVTT、ASS ファイルがありません。";
 "None of the archive's files is for this episode." = "アーカイブにこのエピソードのファイルがありません。";
-"Double-Tap to Skip" = "ダブルタップでスキップ";
 "Skip Ad Segments" = "広告セグメントをスキップ";
 "Turn Off" = "オフにする";
 "Turn On" = "オンにする";
@@ -2462,7 +2471,6 @@
 "Play Now" = "今すぐ再生";
 "Plays After Caching Finishes" = "キャッシュ完了後に再生できます";
 "This video can play once it has finished caching." = "このビデオはキャッシュが完了すると再生できます。";
-"Double-tap the video to play or pause. With Double-Tap to Skip on, a double tap on the left or right skips back or forward instead." = "動画をダブルタップすると再生/一時停止します。「ダブルタップでスキップ」をオンにすると、左側または右側のダブルタップで早戻し・早送りします。";
 "Controls" = "コントロール";
 "Left" = "左";
 "Right" = "右";
@@ -3053,3 +3061,30 @@
 "Translate with Assistant" = "アシスタントで翻訳";
 "Translating…" = "翻訳中…";
 "These subtitles are already in %@." = "この字幕はすでに%@です。";
+"There's no ifdian order with this number. Check the 订单号 in ifdian › My orders." = "この番号のifdian（爱发电）注文が見つかりません。ifdian › 「我的订单」の订单号を確認してください。";
+"This ifdian order isn't paid yet." = "このifdian注文はまだ支払いが完了していません。";
+"This ifdian order isn't for Yingxia Pro." = "このifdian注文は映匣 Proのものではありません。";
+"This order was claimed in the Telegram bot. Add that Telegram account to this one below, and it comes over." = "この注文はTelegramボットで受け取り済みです。下でそのTelegramアカウントをこのアカウントに追加すると移行されます。";
+"This order already belongs to another Yingxia account." = "この注文はすでに別の映匣アカウントのものです。";
+"ifdian can't be reached right now. Try again in a few minutes." = "現在ifdianに接続できません。数分後にもう一度お試しください。";
+"Couldn't add this order." = "この注文を追加できませんでした。";
+"Bought Pro on ifdian? Enter the order number (订单号) here instead of a code." = "ifdianでProを購入しましたか？コードの代わりに注文番号（订单号）をここに入力してください。";
+"Order added: Pro for life." = "注文を追加しました：Proが永久に有効になりました。";
+"The order also has codes to give away: %@" = "この注文には贈れるコードもあります：%@";
+"No SMB server answered at %@. Check the address, and that the server has SMB file sharing turned on." = "%@ で SMB サーバが応答しませんでした。アドレスと、サーバで SMB ファイル共有がオンになっているかを確認してください。";
+"This account can't open this folder on %@." = "このアカウントでは %@ のこのフォルダを開けません。";
+"%@ has no share named %@." = "%@ に %@ という名前の共有はありません。";
+"Double-Tap" = "ダブルタップ";
+"Play/Pause" = "再生/一時停止";
+"Seek" = "早送り・早戻し";
+"Rotate" = "回転";
+"Player Buttons" = "プレーヤーのボタン";
+"Play Sound in Background" = "バックグラウンドでサウンドを再生";
+"With Double-Tap set to Seek, a double tap on the left or right of the video skips back or forward, and one in the middle plays or pauses." = "ダブルタップを「早送り・早戻し」にすると、動画の左側または右側のダブルタップで早戻し・早送りし、中央のダブルタップで再生/一時停止します。";
+"Full Screen switches a video page's player in and out of full screen; elsewhere a double tap plays or pauses." = "「フルスクリーン」にすると、動画ページのプレーヤーをフルスクリーンにしたり元に戻したりします。それ以外の場所では再生/一時停止します。";
+"With Off, a tap shows or hides the controls at once." = "「オフ」にすると、タップですぐにコントロールを表示または非表示にします。";
+"With Play Sound in Background on, only its sound carries on instead, and the picture is back when you return." = "「バックグラウンドでサウンドを再生」がオンの場合は、代わりにサウンドだけが再生を続け、戻ると映像も戻ります。";
+"Picture Size and Save Frame are in the player's Settings menu too." = "「画面サイズ」と「フレームを保存」はプレーヤーの設定メニューにもあります。";
+"Press Back Twice to Stop" = "戻るを2回押して停止";
+"While a video plays, the first Back says a second one stops it." = "動画の再生中は、最初に「戻る」を押すと、もう一度押すと停止することを知らせます。";
+"Press Back again to stop playing" = "もう一度「戻る」を押すと再生を停止します";

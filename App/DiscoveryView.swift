@@ -131,8 +131,10 @@ struct GlobalSearchView: View {
             store.hiddenSources.contains($0, origin: config.origin)
         }.filter { !SourceHealth.shared.paused($0, origin: config.origin, now: Date()) }
         let answered = Set(model.results.map(\.id))
-        // Built-in sources first, as the search asks them; the rest in the subscription's own order.
-        let ordered = sites.filter(\.isBuiltIn) + sites.filter { !$0.isBuiltIn }
+        // The viewer's own order, while it is on: the search asks sources in it, so the chips show it too (#3565).
+        // Otherwise built-in sources first, as the search asks them; the rest in the subscription's own order.
+        let ordered = store.sourceOrder.enabled ? store.sourceOrder.arrange(sites, origin: config.origin)
+            : sites.filter(\.isBuiltIn) + sites.filter { !$0.isBuiltIn }
         return [all] + ordered.map { site in
             SearchSourceItem(id: site.id, name: site.name,
                              count: answered.contains(site.id) ? uniqueVideos(model.videos(for: site.id)).count : nil,
@@ -161,6 +163,9 @@ struct GlobalSearchView: View {
         #else
         searchResults
             .scrollPosition(id: $model.scrollID)
+            // Switching sources used to keep the old scroll offset: `select` clears `scrollID`, which scrolls
+            // nowhere, so a source with one result showed a blank page after a source with many (#3561).
+            .onChange(of: model.selectedSource) { _, _ in model.scrollID = displayed.cards.first?.id }
             // A hard edge: the summary, the activity and the source chips are a tall bar, and results showed through it.
             .topBar(hardEdge: true) { if let config = store.subscription, showsHeader { searchHeader(config) } }
             .screenBackdrop()
