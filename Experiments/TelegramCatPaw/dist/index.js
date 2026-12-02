@@ -36615,7 +36615,7 @@ async function start() {
     const blockSize = 512 * 1024;
     const offset = Math.floor(start2 / blockSize) * blockSize;
     const blocks = video.client.iterDownload({
-      file: video.doc,
+      file: video.message.media,
       offset: bigInt(offset),
       requestSize: blockSize,
       dcId: video.doc.dcId,

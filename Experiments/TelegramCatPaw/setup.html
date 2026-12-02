@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Telegram 源设置</title>
+<style>
+:root{color-scheme:light dark;font:17px system-ui}body{max-width:33rem;margin:2rem auto;padding:0 1.1rem}h1{font-size:1.6rem}form,label{display:grid;gap:.45rem}form{gap:1rem}input,button{font:inherit;padding:.6rem;border-radius:.55rem}button{width:max-content}p{line-height:1.55}[hidden]{display:none!important}
+</style>
+<h1>Telegram 源设置</h1>
+<p>在 my.telegram.org 申请 API ID 和 API Hash。凭据和会话保存在当前设备的源目录。使用第三方客户端登录可能触发 Telegram 账号限制。</p>
+<p id="status" role="status">正在读取设置…</p>
+<form id="setup" hidden>
+  <label>API ID <input name="id" inputmode="numeric" required></label>
+  <label>API Hash <input name="hash" type="password" autocomplete="off" required></label>
+  <label>手机号（含国家区号）<input name="phone" type="tel" placeholder="+86…" required></label>
+  <label>公开频道用户名<input name="channel" placeholder="@channel" required></label>
+  <button>发送验证码</button>
+</form>
+<form id="verify" hidden>
+  <label id="prompt">Telegram 验证码</label>
+  <input name="value" aria-labelledby="prompt" autocomplete="off" required>
+  <button>继续</button>
+</form>
+<button id="cancel" hidden>取消登录</button>
+<button id="logout" hidden>退出并清除配置</button>
+<script>
+const status = document.querySelector('#status');
+const setup = document.querySelector('#setup');
+const verify = document.querySelector('#verify');
+const prompt = document.querySelector('#prompt');
+const input = verify.elements.value;
+const cancel = document.querySelector('#cancel');
+const logout = document.querySelector('#logout');
+let stage;
+let revision = 0;
+let submitting = false;
+let actionError;
+async function call(action, payload = {}) {
+  const response = await fetch(location.pathname + '/' + action, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.message);
+  return result;
+}
+function render(result) {
+  if (stage !== result.stage) {
+    stage = result.stage;
+    input.value = '';
+  }
+  setup.hidden = !['idle', 'failed'].includes(stage);
+  verify.hidden = !['code', 'password'].includes(stage);
+  cancel.hidden = !['connecting', 'code', 'password'].includes(stage);
+  logout.hidden = !['ready', 'failed'].includes(stage);
+  prompt.textContent = stage === 'password' ? 'Telegram 两步验证密码' : 'Telegram 验证码';
+  input.type = stage === 'password' ? 'password' : 'text';
+  input.inputMode = stage === 'password' ? 'text' : 'numeric';
+  status.textContent = actionError || result.message || {
+    idle: '填写后开始登录。', connecting: '正在联系 Telegram，请稍候…',
+    code: '请输入 Telegram 发来的验证码。', password: '请输入两步验证密码。',
+    ready: '已登录。返回 Yingxia 刷新源并打开「最新」。',
+  }[stage] || '请重试。';
+}
+async function act(action, payload) {
+  if (submitting) return;
+  submitting = true;
+  revision += 1;
+  actionError = undefined;
+  const buttons = document.querySelectorAll('button');
+  buttons.forEach(button => button.disabled = true);
+  status.textContent = action === 'start' ? '正在提交并联系 Telegram…' : '处理中…';
+  try {
+    const result = await call(action, payload);
+    if (action === 'start') setup.elements.hash.value = '';
+    render(result);
+  } catch (error) {
+    actionError = error.message;
+    status.textContent = actionError;
+  } finally {
+    submitting = false;
+    buttons.forEach(button => button.disabled = false);
+  }
+}
+setup.onsubmit = event => {
+  event.preventDefault();
+  void act('start', Object.fromEntries(new FormData(setup)));
+};
+verify.onsubmit = event => {
+  event.preventDefault();
+  const value = input.value;
+  input.value = '';
+  void act('answer', {value});
+};
+cancel.onclick = () => void act('cancel');
+logout.onclick = () => void act('logout');
+async function poll() {
+  const requestRevision = revision;
+  try {
+    if (submitting) return;
+    const result = await call('status');
+    if (requestRevision === revision && !submitting) render(result);
+  } catch (error) {
+    if (requestRevision === revision && !submitting && !actionError) status.textContent = error.message;
+  }
+  finally { setTimeout(poll, 1200); }
+}
+void poll();
+</script>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "yingxia-telegram-catpaw",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "node build.cjs"
+  },
+  "dependencies": {
+    "big-integer": "1.6.52",
+    "telegram": "2.26.22"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
