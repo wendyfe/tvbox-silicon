@@ -55,9 +55,20 @@ function videoOf(message) {
   return video ? { doc, name } : undefined;
 }
 
+function videoTitle(caption, fallback) {
+  for (const line of (caption ?? '').split('\n')) {
+    const title = line.replace(/https?:\/\/[^\s]+/gi, '').trim()
+      .replace(/^#+\s*(?=[\p{L}\p{N}])/u, '')
+      .replace(/第[ \t]*(\d{1,5})[ \t]*([集话話期])/g, '第 $1 $2')
+      .replace(/[ \t]+/g, ' ').trim();
+    if (title && /[\p{L}\p{N}]/u.test(title)) return title;
+  }
+  return fallback;
+}
+
 function describeVideo(message, name, id) {
   const caption = message.message || '';
-  const title = caption.split('\n').find(line => line.trim())?.trim() || name || `Telegram ${message.id}`;
+  const title = videoTitle(caption, name || `Telegram ${message.id}`);
   return { vod_id: id, vod_name: title.slice(0, 160), vod_content: caption };
 }
 
@@ -139,6 +150,7 @@ async function start() {
   const token = randomBytes(24).toString('hex');
   const settings = `/website/${token}`;
   let current, restoring, login, savingChannel;
+  let restoreRetryAt = Infinity;
   let stage = 'idle';
   let message;
   let server;
@@ -253,6 +265,7 @@ async function start() {
       if (!await client.checkAuthorization()) throw problem(401, 'Telegram 会话已失效，请清除配置后重新登录。');
       const account = await accountInfo(client);
       let channel;
+      message = undefined;
       if (config.channel) {
         try { channel = await publicChannel(client, config.channel); }
         catch { message = '暂时无法读取已保存的频道。可以重新保存链接或选择其他频道。'; }
@@ -265,10 +278,15 @@ async function start() {
   }
 
   function beginRestore() {
-    if (!restoring) restoring = restore().catch(error => {
-      stage = 'failed';
-      message = errorMessage(error);
-    });
+    if (current || login) return Promise.resolve();
+    if (!restoring || Date.now() >= restoreRetryAt) {
+      restoreRetryAt = Infinity;
+      restoring = restore().catch(error => {
+        stage = 'failed';
+        message = errorMessage(error);
+        if (error.status !== 401) restoreRetryAt = Date.now() + 30_000;
+      });
+    }
     return restoring;
   }
 
@@ -489,9 +507,11 @@ async function start() {
     else if (Date.now() - snapshot.updated >= 60_000) {
       void refreshFirstPage(name).catch(() => {});
     }
-    const list = snapshot.list.map(({ poster, ...video }) => poster
-      ? { ...video, vod_pic: `${origin()}/poster/${token}/${video.vod_id}.jpg` }
-      : video);
+    const list = snapshot.list.map(({ poster, ...video }) => {
+      video.vod_name = videoTitle(video.vod_content, video.vod_name).slice(0, 160);
+      if (poster) video.vod_pic = `${origin()}/poster/${token}/${video.vod_id}.jpg`;
+      return video;
+    });
     channelPages.set(name, new Map([[1, { list, nextOffset: snapshot.nextOffset }]]));
     return { list, pagecount: snapshot.nextOffset === undefined ? 1 : 2 };
   }

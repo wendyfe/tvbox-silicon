@@ -36503,9 +36503,16 @@ function videoOf(message) {
   const video = doc.mimeType?.startsWith("video/") || doc.attributes.some((item) => item instanceof Api.DocumentAttributeVideo) || /\.(mp4|mkv|mov|webm|m4v|avi)$/i.test(name);
   return video ? { doc, name } : void 0;
 }
+function videoTitle(caption, fallback) {
+  for (const line of (caption ?? "").split("\n")) {
+    const title = line.replace(/https?:\/\/[^\s]+/gi, "").trim().replace(/^#+\s*(?=[\p{L}\p{N}])/u, "").replace(/第[ \t]*(\d{1,5})[ \t]*([集话話期])/g, "\u7B2C $1 $2").replace(/[ \t]+/g, " ").trim();
+    if (title && /[\p{L}\p{N}]/u.test(title)) return title;
+  }
+  return fallback;
+}
 function describeVideo(message, name, id) {
   const caption = message.message || "";
-  const title = caption.split("\n").find((line) => line.trim())?.trim() || name || `Telegram ${message.id}`;
+  const title = videoTitle(caption, name || `Telegram ${message.id}`);
   return { vod_id: id, vod_name: title.slice(0, 160), vod_content: caption };
 }
 function credentials(body) {
@@ -36577,6 +36584,7 @@ async function start() {
   const token = randomBytes(24).toString("hex");
   const settings = `/website/${token}`;
   let current, restoring, login, savingChannel;
+  let restoreRetryAt = Infinity;
   let stage = "idle";
   let message;
   let server;
@@ -36692,6 +36700,7 @@ async function start() {
       if (!await client.checkAuthorization()) throw problem(401, "Telegram \u4F1A\u8BDD\u5DF2\u5931\u6548\uFF0C\u8BF7\u6E05\u9664\u914D\u7F6E\u540E\u91CD\u65B0\u767B\u5F55\u3002");
       const account = await accountInfo(client);
       let channel;
+      message = void 0;
       if (config.channel) {
         try {
           channel = await publicChannel(client, config.channel);
@@ -36707,10 +36716,15 @@ async function start() {
     }
   }
   function beginRestore() {
-    if (!restoring) restoring = restore().catch((error) => {
-      stage = "failed";
-      message = errorMessage(error);
-    });
+    if (current || login) return Promise.resolve();
+    if (!restoring || Date.now() >= restoreRetryAt) {
+      restoreRetryAt = Infinity;
+      restoring = restore().catch((error) => {
+        stage = "failed";
+        message = errorMessage(error);
+        if (error.status !== 401) restoreRetryAt = Date.now() + 3e4;
+      });
+    }
     return restoring;
   }
   async function signIn(job, config) {
@@ -36943,7 +36957,11 @@ async function start() {
       void refreshFirstPage(name).catch(() => {
       });
     }
-    const list = snapshot.list.map(({ poster: poster2, ...video }) => poster2 ? { ...video, vod_pic: `${origin()}/poster/${token}/${video.vod_id}.jpg` } : video);
+    const list = snapshot.list.map(({ poster: poster2, ...video }) => {
+      video.vod_name = videoTitle(video.vod_content, video.vod_name).slice(0, 160);
+      if (poster2) video.vod_pic = `${origin()}/poster/${token}/${video.vod_id}.jpg`;
+      return video;
+    });
     channelPages.set(name, /* @__PURE__ */ new Map([[1, { list, nextOffset: snapshot.nextOffset }]]));
     return { list, pagecount: snapshot.nextOffset === void 0 ? 1 : 2 };
   }
