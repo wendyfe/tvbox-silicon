@@ -36542,6 +36542,7 @@ var spider = "/spider/telegram/3";
 var setupVideo = { vod_id: "setup", vod_name: "Telegram \u6E90\u8BBE\u7F6E" };
 var videoPageSize = 24;
 var searchBatchLimit = 5;
+var tagSearchBatchLimit = 3;
 function problem(status, message) {
   return Object.assign(new Error(message), { status });
 }
@@ -36584,6 +36585,10 @@ function videoTitle(caption, fallback) {
     if (title && /[\p{L}\p{N}]/u.test(title)) return title;
   }
   return fallback;
+}
+function containsMatchingTag(caption, fragment) {
+  const tags = (caption ?? "").normalize("NFKC").toLowerCase().match(/#[\p{L}\p{M}\p{N}_]+/gu) ?? [];
+  return tags.some((tag) => tag.includes(fragment, 1));
 }
 function describeVideo(message, name, id) {
   const caption = message.message || "";
@@ -36951,7 +36956,7 @@ async function start() {
     const video = videoOf(result);
     return video ? { client, message: result, ...video } : void 0;
   }
-  async function channelVideos(account, name, { query = "", offsetId = 0, paginate = false } = {}) {
+  async function channelVideos(account, name, { query = "", offsetId = 0, paginate = false, tag = "", excluding } = {}) {
     const channel = await channelEntity(account, name);
     if (!channel) return { items: [] };
     const legacy = (account.config.legacyChannel ?? account.config.channel) === name;
@@ -36965,15 +36970,16 @@ async function start() {
       for await (const message2 of account.client.iterMessages(channel, options)) {
         if (!message2?.id || before && message2.id >= before) continue;
         const video = videoOf(message2);
-        if (video && items.length === videoPageSize) return { title: channel.title, items, nextOffset: before };
-        before = message2.id;
-        if (!video) continue;
         const id = legacy ? String(message2.id) : `${name}~${message2.id}`;
+        const matches = video && (!tag || !excluding?.has(id) && containsMatchingTag(message2.message, tag));
+        if (matches && items.length === videoPageSize) return { title: channel.title, items, nextOffset: before };
+        before = message2.id;
+        if (!matches) continue;
         items.push({ date: Number(message2.date) || 0, video: describe({ ...video, message: message2 }, id) });
         if (!paginate && items.length === videoPageSize) break;
       }
       if (before === start2 || !paginate && items.length >= videoPageSize) break;
-    } while (paginate || query && batches < searchBatchLimit);
+    } while (paginate || query && batches < searchBatchLimit || tag && batches < tagSearchBatchLimit);
     return { title: channel.title, items };
   }
   async function channelPage(account, name, page) {
@@ -37074,8 +37080,16 @@ async function start() {
     const category = String(body.id ?? "");
     const name = siteChannel || (action === "category" && category.startsWith("channel-") ? category.slice(8) : account.config.channel);
     if (action === "category") return channelPage(account, name, page);
+    if (!query) return { list: [], pagecount: 1 };
     const { items } = await channelVideos(account, name, { query });
-    return { list: items.map((item) => item.video), pagecount: 1 };
+    const list = items.map((item) => item.video);
+    const tag = query.normalize("NFKC").toLowerCase();
+    if (list.length < videoPageSize && /^[\p{L}\p{M}\p{N}_]{2,}$/u.test(tag)) {
+      const excluding = new Set(list.map((video) => video.vod_id));
+      const extra = await channelVideos(account, name, { tag, excluding }).catch(() => ({ items: [] }));
+      list.push(...extra.items.slice(0, videoPageSize - list.length).map((item) => item.video));
+    }
+    return { list, pagecount: 1 };
   }
   async function readThumbnail(id) {
     const video = await readMessage(id);
