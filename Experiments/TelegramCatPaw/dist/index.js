@@ -36243,6 +36243,43 @@ details[open] > .channel-row::after { transform: rotate(45deg); }
 #channels .rename { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
 .channel-actions { padding: .25rem 0 .65rem; }
 [hidden], #channels:empty { display: none !important; }
+
+:root {
+  --background: #f0f1f7;
+  --glass: linear-gradient(155deg, rgba(255,255,255,.88), rgba(246,248,255,.68) 48%, rgba(255,255,255,.75));
+  --rim: rgba(83,90,112,.28);
+  --sheen: rgba(255,255,255,.94);
+}
+body { padding: 1.6rem 1rem 2rem; }
+header { padding: .4rem 0 1.15rem; }
+h1 { font-size: 1.2rem; }
+#status { font-size: .8rem; }
+section { background: transparent; padding: 0; margin: 1.25rem 0; gap: .7rem; }
+section h2 { font-size: 1.45rem; letter-spacing: -.025em; }
+#channels { display:grid; gap:.65rem; }
+#channels li, #channel-form, .account-card {
+  background: var(--glass);
+  border: 1px solid var(--rim);
+  border-radius: 1.35rem;
+  box-shadow: inset 0 1px 2px var(--sheen), 0 7px 17px rgba(46,51,75,.045);
+}
+#channels li + li { border-top-color: var(--rim); }
+.channel-row { padding: .82rem .9rem; min-height: 4.5rem; }
+.channel-icon {
+  background: linear-gradient(145deg,#9e9ff8,#6059c9);
+  color: white;
+  box-shadow: inset 0 1px 2px #d1d2ff, 0 4px 9px #6d68d333;
+}
+.channel-info strong { font-size: 1.05rem; }
+.channel-info small { font-size: .82rem; }
+.channel-actions { padding: .15rem .9rem .7rem; }
+#channel-form, .account-card { padding: .95rem; }
+#channel-form label { font-size:.875rem; }
+#channel-form button.primary { width:auto; color:var(--ink); background:var(--glass); border:1px solid var(--rim); border-radius:999px; padding-inline:1.05rem; }
+@media (prefers-color-scheme: dark) {
+  :root { --background:#171922; --glass:linear-gradient(150deg,#303341,#252833); --rim:#414557; --sheen:#424655; }
+}
+.account-card { display:block; padding:0; }
 </style>
 <header>
   <h1>Telegram \u6E90\u8BBE\u7F6E</h1>
@@ -36279,9 +36316,13 @@ details[open] > .channel-row::after { transform: rotate(45deg); }
 </section>
 <section id="account" hidden>
   <h2>Telegram \u8D26\u53F7</h2>
-  <p id="identity"></p>
-  <small>API \u51ED\u636E\u5DF2\u4FDD\u5B58\u5728\u672C\u673A\u3002</small>
-  <details><summary>\u8D26\u53F7\u7BA1\u7406</summary><button id="logout" class="danger">\u9000\u51FA\u767B\u5F55\u5E76\u6E05\u9664\u914D\u7F6E</button></details>
+  <details class="account-card">
+    <summary class="channel-row">
+      <span class="channel-icon" aria-hidden="true">T</span>
+      <span class="channel-info"><strong id="identity"></strong><small>API \u51ED\u636E\u5DF2\u4FDD\u5B58\u5728\u672C\u673A</small></span>
+    </summary>
+    <div class="channel-actions"><button id="logout" class="danger">\u9000\u51FA\u767B\u5F55\u5E76\u6E05\u9664\u914D\u7F6E</button></div>
+  </details>
 </section>
 <script>
 const select = selector => document.querySelector(selector);
