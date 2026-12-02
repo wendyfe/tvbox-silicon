@@ -36192,7 +36192,8 @@ input{min-width:0}button{width:max-content;max-width:100%}
 .phone{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:.6rem}
 details button{margin-top:.75rem}[hidden]{display:none!important}
 #channels{margin:0;padding:0;list-style:none;display:grid;gap:.5rem}
-#channels li{display:flex;justify-content:space-between;align-items:center;gap:.6rem;overflow-wrap:anywhere}
+#channels li{display:grid;gap:.5rem;overflow-wrap:anywhere;border-bottom:1px solid GrayText;padding:.65rem 0}
+#channels .rename{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem}
 </style>
 <h1>Telegram \u6E90\u8BBE\u7F6E</h1>
 <p id="status" role="status">\u6B63\u5728\u8BFB\u53D6\u8BBE\u7F6E\u2026</p>
@@ -36220,6 +36221,7 @@ details button{margin-top:.75rem}[hidden]{display:none!important}
   <ul id="channels"></ul>
   <form id="channel-form">
     <label>\u516C\u5F00\u9891\u9053\u94FE\u63A5<input name="url" type="url" autocapitalize="none" placeholder="https://t.me/example_channel" required></label>
+    <label>\u9891\u9053\u77ED\u540D\uFF08\u9009\u586B\uFF09<input name="alias" maxlength="12" placeholder="\u4F8B\u5982 \u56FD\u6F2B"></label>
     <button>\u6DFB\u52A0\u9891\u9053</button>
   </form>
 </section>
@@ -36268,24 +36270,41 @@ function render(result) {
   select('#channel').hidden = select('#account').hidden = !ready;
   select('#identity').textContent = [result.account?.name, result.account?.handle].filter(Boolean).join(' \xB7 ') || '\u5DF2\u767B\u5F55';
   const channels = result.channels || [];
-  const channelKey = channels.join(',');
+  const channelKey = JSON.stringify([channels, result.aliases, result.titles]);
   if (displayedChannels !== channelKey) {
     displayedChannels = channelKey;
     select('#channels').replaceChildren(...channels.map(name => {
       const row = document.createElement('li');
-      const label = document.createElement('span');
-      label.textContent = '@' + name;
+      const url = 'https://t.me/' + name;
+      const label = document.createElement('strong');
+      label.textContent = result.titles?.[name] || '@' + name;
+      const link = document.createElement('small');
+      link.textContent = url;
+      const rename = document.createElement('form');
+      rename.className = 'rename';
+      const alias = document.createElement('input');
+      alias.value = typeof result.aliases?.[name] === 'string' ? result.aliases[name] : '';
+      alias.placeholder = '\u9891\u9053\u77ED\u540D';
+      alias.maxLength = 12;
+      alias.setAttribute('aria-label', '@' + name + ' \u7684\u77ED\u540D');
+      const save = document.createElement('button');
+      save.textContent = '\u4FDD\u5B58\u77ED\u540D';
+      rename.append(alias, save);
+      rename.onsubmit = event => {
+        event.preventDefault();
+        void act('rename-channel', {url, alias: alias.value});
+      };
       const remove = document.createElement('button');
       remove.textContent = '\u79FB\u9664';
       remove.setAttribute('aria-label', '\u79FB\u9664 @' + name);
       remove.onclick = () => {
-        if (confirm('\u79FB\u9664\u9891\u9053 @' + name + '\uFF1F')) void act('remove-channel', {url: 'https://t.me/' + name});
+        if (confirm('\u79FB\u9664\u9891\u9053 @' + name + '\uFF1F')) void act('remove-channel', {url});
       };
-      row.append(label, remove);
+      row.append(label, link, rename, remove);
       return row;
     }));
   }
-  select('#saved-channel').textContent = channels.length ? '\u8FD4\u56DE\u6E90\u9996\u9875\u53EF\u5207\u6362\u9891\u9053\u3002' : '\u5C1A\u672A\u6DFB\u52A0\u9891\u9053';
+  select('#saved-channel').textContent = channels.length ? '\u5728\u8BA2\u9605\u7AD9\u70B9\u5217\u8868\u9009\u62E9\u9891\u9053\u3002\u4FEE\u6539\u540E\u8BF7\u5237\u65B0\u8BA2\u9605\u3002' : '\u5C1A\u672A\u6DFB\u52A0\u9891\u9053';
   select('#prompt').textContent = password ? 'Telegram \u4E24\u6B65\u9A8C\u8BC1\u5BC6\u7801' :
     ['Telegram \u9A8C\u8BC1\u7801', result.phone].filter(Boolean).join(' \xB7 ');
   select('#verify-button').textContent = password ? '\u786E\u8BA4\u5BC6\u7801' : '\u9A8C\u8BC1\u5E76\u767B\u5F55';
@@ -36297,7 +36316,7 @@ function render(result) {
     connecting: '\u6B63\u5728\u8054\u7CFB Telegram\uFF0C\u8BF7\u7A0D\u5019\u2026',
     code: '\u7B49\u5F85\u9A8C\u8BC1\u7801',
     password: '\u7B49\u5F85\u4E24\u6B65\u9A8C\u8BC1',
-    ready: result.channel ? '\u5DF2\u767B\u5F55 \xB7 \u8FD4\u56DE\u6E90\u9996\u9875\u6D4F\u89C8\u89C6\u9891' : '\u5DF2\u767B\u5F55 \xB7 \u8BF7\u6DFB\u52A0\u9891\u9053',
+    ready: result.channel ? '\u5DF2\u767B\u5F55' : '\u5DF2\u767B\u5F55 \xB7 \u8BF7\u6DFB\u52A0\u9891\u9053',
     interrupted: '\u672C\u6B21\u9A8C\u8BC1\u5DF2\u4E2D\u65AD\uFF0C\u8BF7\u8FD4\u56DE\u767B\u5F55\u3002',
   }[stage] || '\u8BF7\u91CD\u8BD5\u3002';
 }
@@ -36316,9 +36335,10 @@ async function act(action, payload) {
     if (action === 'cancel' || action === 'logout' || action === 'reset') stage = undefined;
     if (action === 'channel') {
       channelForm.reset();
-      actionMessage = '\u9891\u9053\u5DF2\u6DFB\u52A0 \xB7 \u8FD4\u56DE\u6E90\u9996\u9875\u5207\u6362\u9891\u9053';
+      actionMessage = '\u9891\u9053\u5DF2\u6DFB\u52A0\uFF0C\u8BF7\u5237\u65B0\u8BA2\u9605\u7AD9\u70B9\u5217\u8868\u3002';
     }
-    if (action === 'remove-channel') actionMessage = '\u9891\u9053\u5DF2\u79FB\u9664\u3002';
+    if (action === 'remove-channel') actionMessage = '\u9891\u9053\u5DF2\u79FB\u9664\uFF0C\u8BF7\u5237\u65B0\u8BA2\u9605\u7AD9\u70B9\u5217\u8868\u3002';
+    if (action === 'rename-channel') actionMessage = '\u77ED\u540D\u5DF2\u4FDD\u5B58\uFF0C\u8BF7\u5237\u65B0\u8BA2\u9605\u7AD9\u70B9\u5217\u8868\u3002';
     render(result);
   } catch (error) {
     actionMessage = error.message;
@@ -36342,7 +36362,7 @@ verify.onsubmit = event => {
 };
 channelForm.onsubmit = event => {
   event.preventDefault();
-  void act('channel', {url: channelForm.elements.url.value});
+  void act('channel', Object.fromEntries(new FormData(channelForm)));
 };
 select('#cancel').onclick = () => void act('cancel');
 select('#restart').onclick = () => void act('reset');
@@ -36439,6 +36459,11 @@ function channelFromLink(value) {
 function savedChannels(config) {
   return config.channels ?? (config.channel ? [config.channel] : []);
 }
+function channelLabel(config, name) {
+  const label = [config.aliases?.[name], config.titles?.[name]].find((value) => typeof value === "string" && value) || name;
+  const characters = Array.from(label);
+  return characters.length > 12 ? characters.slice(0, 11).join("") + "\u2026" : label;
+}
 function videoThumb(doc) {
   const sizes = doc.thumbs ?? [];
   return sizes.findLast((size) => size instanceof Api.PhotoCachedSize && size.bytes.length <= 256 * 1024) ?? sizes.findLast((size) => size instanceof Api.PhotoSize && size.size > 0 && size.size <= 256 * 1024) ?? sizes.find((size) => size instanceof Api.PhotoStrippedSize);
@@ -36482,6 +36507,7 @@ async function start() {
   if (!profile || !path.isAbsolute(profile)) throw new Error("CatPaw profile is missing");
   const file = path.join(profile, "telegram-session.json");
   const pendingFile = path.join(profile, "telegram-verification-pending");
+  const cacheDir = path.join(profile, "telegram-catalog-cache");
   const token = randomBytes(24).toString("hex");
   const settings = `/website/${token}`;
   let current, restoring, login, savingChannel;
@@ -36490,16 +36516,35 @@ async function start() {
   let server;
   const thumbnails = /* @__PURE__ */ new Map();
   const channelPages = /* @__PURE__ */ new Map();
+  const refreshing = /* @__PURE__ */ new Map();
+  let cacheGeneration = 0;
+  let lastTrim = 0;
   const origin = () => `http://127.0.0.1:${server.address().port}`;
   const state = () => ({
     stage,
     message,
     channel: current?.config.channel ? `https://t.me/${current.config.channel}` : void 0,
     channels: current ? savedChannels(current.config) : [],
+    aliases: current?.config.aliases,
+    titles: current?.config.titles,
     account: current?.account,
     phone: login?.phone,
     canCancel: Boolean(login && !login.finishing && !login.cancelled)
   });
+  async function writeCache(filename, data, generation) {
+    const target = path.join(cacheDir, filename);
+    const temp = target + "." + randomBytes(8).toString("hex");
+    try {
+      if (generation !== cacheGeneration) return;
+      await fs.mkdir(cacheDir, { recursive: true });
+      await fs.writeFile(temp, data, { mode: 384 });
+      if (generation === cacheGeneration) await fs.rename(temp, target);
+    } catch {
+    } finally {
+      await fs.rm(temp, { force: true }).catch(() => {
+      });
+    }
+  }
   function describe(video, id) {
     const result = describeVideo(video.message, video.name, id);
     if (videoThumb(video.doc)) result.vod_pic = `${origin()}/poster/${token}/${id}.jpg`;
@@ -36518,6 +36563,12 @@ async function start() {
     } finally {
       await fs.rm(temp, { force: true });
     }
+  }
+  async function storedConfig() {
+    if (current) return current.config;
+    return fs.readFile(file, "utf8").then(JSON.parse).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+    });
   }
   async function accountInfo(client) {
     const user = await client.getMe().catch(() => void 0);
@@ -36656,34 +36707,53 @@ async function start() {
       stage = "connecting";
       awaitTelegram(login);
       login.answer(value);
-    } else if (["channel", "remove-channel"].includes(action) && current) {
+    } else if (["channel", "rename-channel", "remove-channel"].includes(action) && current) {
       if (savingChannel) throw problem(409, "\u6B63\u5728\u4FDD\u5B58\u9891\u9053\uFF0C\u8BF7\u7A0D\u5019\u3002");
       const username = channelFromLink(body.url);
       const { client, config } = current;
       const channels = savedChannels(config);
+      const alias = String(body.alias ?? "").trim().replace(/\s+/g, " ");
+      if (Array.from(alias).length > 12) throw problem(400, "\u77ED\u540D\u6700\u591A 12 \u4E2A\u5B57\u7B26\u3002");
       savingChannel = true;
       try {
-        let next = channels.filter((name) => name !== username);
+        let next = channels;
         let primary = config.channel;
         let entity = current.channel;
+        const aliases = { ...config.aliases };
+        const titles = { ...config.titles };
         if (action === "channel") {
           if (channels.includes(username)) throw problem(409, "\u8FD9\u4E2A\u9891\u9053\u5DF2\u6DFB\u52A0\u3002");
           if (channels.length >= 20) throw problem(400, "\u6700\u591A\u53EF\u4FDD\u5B58 20 \u4E2A\u9891\u9053\u3002");
           const added = await publicChannel(client, username);
+          titles[username] = added.title;
           next = [...channels, username];
           if (!primary) {
             primary = username;
             entity = added;
           }
-        } else if (username === primary) {
-          primary = next[0];
-          entity = void 0;
+        } else {
+          if (!channels.includes(username)) throw problem(404, "\u9891\u9053\u672A\u6DFB\u52A0\u3002");
+          if (action === "remove-channel") {
+            next = channels.filter((name) => name !== username);
+            delete titles[username];
+            if (username === primary) {
+              primary = next[0];
+              entity = void 0;
+            }
+          }
         }
-        const saved = { ...config, channels: next, channel: primary, legacyChannel: config.legacyChannel ?? config.channel ?? "" };
+        if (alias && action !== "remove-channel") aliases[username] = alias;
+        else delete aliases[username];
+        const saved = { ...config, channels: next, channel: primary, aliases, titles, legacyChannel: config.legacyChannel ?? config.channel ?? "" };
         await saveConfig(saved);
         Object.assign(current, { config: saved, channel: entity });
-        thumbnails.clear();
-        if (action === "remove-channel") channelPages.delete(username);
+        if (action === "remove-channel") {
+          cacheGeneration++;
+          thumbnails.clear();
+          channelPages.delete(username);
+          await fs.rm(path.join(cacheDir, `page-${username}.json`), { force: true }).catch(() => {
+          });
+        }
         message = void 0;
       } finally {
         savingChannel = false;
@@ -36700,8 +36770,11 @@ async function start() {
       if (client) await client.invoke(new Api.auth.LogOut());
       await fs.rm(file, { force: true });
       current = void 0;
+      cacheGeneration++;
       thumbnails.clear();
       channelPages.clear();
+      await fs.rm(cacheDir, { recursive: true, force: true }).catch(() => {
+      });
       stage = "idle";
       message = void 0;
       if (client) await client.disconnect().catch(() => {
@@ -36776,36 +36849,47 @@ async function start() {
       if (entry.nextOffset === void 0) return { list: [], pagecount: number };
     }
   }
-  async function home() {
-    await beginRestore();
-    const account = current;
-    const names = account ? savedChannels(account.config) : [];
-    const settingsTab = { type_id: "settings", type_name: "\u6E90\u8BBE\u7F6E" };
-    if (!names.length) return { class: [settingsTab], list: [setupVideo] };
-    const tabs = [];
-    const recent = [];
-    for (let index = 0; index < names.length; index += 4) {
-      const batch = names.slice(index, index + 4);
-      const results = await Promise.all(batch.map((name) => channelVideos(account, name).catch(() => ({ items: [] }))));
-      results.forEach(({ title, items }, offset) => {
-        const name = batch[offset];
-        const label = title || `@${name}`;
-        tabs.push({ type_id: `channel-${name}`, type_name: label });
-        recent.push(...items.map(({ date, video }) => ({ date, video: { ...video, vod_remarks: label } })));
+  function refreshFirstPage(name) {
+    if (refreshing.has(name)) return refreshing.get(name);
+    const generation = cacheGeneration;
+    const pending = (async () => {
+      await beginRestore();
+      if (!current || !savedChannels(current.config).includes(name)) throw problem(401, "\u8BF7\u5728\u914D\u7F6E\u4E2D\u5FC3\u68C0\u67E5 Telegram \u767B\u5F55\u3002");
+      const { items, nextOffset } = await channelVideos(current, name, { paginate: true });
+      const list = items.map(({ video: { vod_pic, ...video } }) => ({ ...video, poster: Boolean(vod_pic) }));
+      const snapshot = { list, nextOffset, updated: Date.now() };
+      await writeCache(`page-${name}.json`, JSON.stringify(snapshot), generation);
+      return snapshot;
+    })().finally(() => {
+      if (refreshing.get(name) === pending) refreshing.delete(name);
+    });
+    refreshing.set(name, pending);
+    return pending;
+  }
+  async function firstPage(name) {
+    const config = await storedConfig();
+    if (!config || !savedChannels(config).includes(name)) return { list: [], pagecount: 1 };
+    let snapshot = await fs.readFile(path.join(cacheDir, `page-${name}.json`), "utf8").then(JSON.parse).catch(() => void 0);
+    if (!Array.isArray(snapshot?.list)) snapshot = await refreshFirstPage(name);
+    else if (Date.now() - snapshot.updated >= 6e4) {
+      void refreshFirstPage(name).catch(() => {
       });
     }
-    recent.sort((a, b) => b.date - a.date);
-    return { class: [...tabs, settingsTab], list: recent.slice(0, 24).map((item) => item.video) };
+    const list = snapshot.list.map(({ poster: poster2, ...video }) => poster2 ? { ...video, vod_pic: `${origin()}/poster/${token}/${video.vod_id}.jpg` } : video);
+    channelPages.set(name, /* @__PURE__ */ new Map([[1, { list, nextOffset: snapshot.nextOffset }]]));
+    return { list, pagecount: snapshot.nextOffset === void 0 ? 1 : 2 };
   }
-  async function catalog(action, body) {
+  async function catalog(action, body, siteChannel) {
     if (action === "init") return {};
-    if (action === "home") return home();
+    if (action === "home") return siteChannel ? { class: [{ type_id: "videos", type_name: "\u89C6\u9891" }], list: [] } : { class: [], list: [setupVideo] };
     if (action === "category" && body.id === "settings") {
       return { list: Number(body.page || 1) === 1 ? [setupVideo] : [], pagecount: 1 };
     }
     if (action === "detail" && String(body.id) === "setup") return {
       list: [{ ...setupVideo, vod_content: `\u6253\u5F00\u914D\u7F6E\u4E2D\u5FC3\u8BBE\u7F6E\u767B\u5F55\u3002 ${origin()}${settings}` }]
     };
+    const page = Number(body.page || 1);
+    if (action === "category" && siteChannel && page === 1) return firstPage(siteChannel);
     await beginRestore();
     if (!current?.config.channel) return { list: action === "search" ? [] : [setupVideo] };
     if (action === "detail" || action === "play") {
@@ -36823,12 +36907,11 @@ async function start() {
       }] };
     }
     if (action !== "category" && action !== "search") throw problem(404, "\u63A5\u53E3\u4E0D\u5B58\u5728\u3002");
-    const page = Number(body.page || 1);
     if (!Number.isSafeInteger(page) || page < 1 || action === "search" && page !== 1) return { list: [], pagecount: 1 };
     const query = action === "search" ? String(body.wd || "").trim().slice(0, 100) : "";
     const account = current;
     const category = String(body.id ?? "");
-    const name = action === "category" && category.startsWith("channel-") ? category.slice(8) : account.config.channel;
+    const name = siteChannel || (action === "category" && category.startsWith("channel-") ? category.slice(8) : account.config.channel);
     if (action === "category") return channelPage(account, name, page);
     const { items } = await channelVideos(account, name, { query });
     return { list: items.map((item) => item.video), pagecount: 1 };
@@ -36857,10 +36940,30 @@ async function start() {
     return Buffer.concat(chunks);
   }
   async function poster(response, id) {
-    await beginRestore();
+    const match = /^(?:([a-z][a-z0-9_]*)~)?([1-9]\d{0,9})$/i.exec(id);
+    const config = match && await storedConfig();
+    if (!config || !savedChannels(config).includes(match[1] ?? config.legacyChannel ?? config.channel)) {
+      throw problem(404, "\u6CA1\u6709\u89C6\u9891\u7F29\u7565\u56FE\u3002");
+    }
     let pending = thumbnails.get(id);
     if (!pending) {
-      pending = readThumbnail(id).catch((error) => {
+      const generation = cacheGeneration;
+      pending = (async () => {
+        const filename = `poster-${id}`;
+        const cached = await fs.readFile(path.join(cacheDir, filename)).catch(() => void 0);
+        if (cached?.length) return cached;
+        await beginRestore();
+        const image2 = await readThumbnail(id);
+        if (Buffer.isBuffer(image2) && image2.length && image2.length <= 256 * 1024) {
+          await writeCache(filename, image2, generation);
+          if (Date.now() - lastTrim > 6e4) {
+            lastTrim = Date.now();
+            void trimPosters().catch(() => {
+            });
+          }
+        }
+        return image2;
+      })().catch((error) => {
         if (thumbnails.get(id) === pending) thumbnails.delete(id);
         throw error;
       });
@@ -36875,6 +36978,17 @@ async function start() {
       "Content-Length": image.length,
       "Cache-Control": "private, max-age=300"
     }).end(image);
+  }
+  async function trimPosters() {
+    const files = (await fs.readdir(cacheDir)).filter((name) => /^poster-[a-z0-9_~]+$/i.test(name));
+    if (files.length <= 128) return;
+    const entries = await Promise.all(files.map(async (name) => {
+      const file2 = path.join(cacheDir, name);
+      const stat = await fs.stat(file2).catch(() => void 0);
+      return { file: file2, date: stat?.mtimeMs ?? 0 };
+    }));
+    entries.sort((a, b) => b.date - a.date);
+    await Promise.all(entries.slice(128).map(({ file: file2 }) => fs.rm(file2, { force: true })));
   }
   async function media(request, response, id) {
     await beginRestore();
@@ -36932,9 +37046,20 @@ async function start() {
       response.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       response.end(JSON.stringify(value));
     };
-    if (request.method === "GET" && pathname === "/config") return json({
-      video: { sites: [{ key: "telegram", name: "Telegram", type: 3, api: spider, searchable: 1, quickSearch: 1 }] }
-    });
+    if (request.method === "GET" && pathname === "/config") {
+      const config = await storedConfig();
+      const channels = config ? savedChannels(config) : [];
+      const sites = [{ key: "telegram", name: "\u914D\u7F6E\u4E2D\u5FC3", type: 3, api: spider, searchable: 0, quickSearch: 0 }];
+      sites.push(...channels.map((name) => ({
+        key: `telegram-${name}`,
+        name: channelLabel(config, name),
+        type: 3,
+        api: `/spider/telegram-${name}/3`,
+        searchable: 1,
+        quickSearch: 1
+      })));
+      return json({ video: { sites } });
+    }
     if (request.method === "GET" && pathname === settings) {
       response.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
@@ -36948,8 +37073,9 @@ async function start() {
       if (!request.headers["content-type"]?.startsWith("application/json")) throw problem(415, "\u9700\u8981 JSON \u8BF7\u6C42\u3002");
       return json(await configure(pathname.slice(settings.length + 1), await jsonBody(request)));
     }
-    if (request.method === "POST" && pathname.startsWith(spider + "/")) {
-      return json(await catalog(pathname.slice(spider.length + 1), await jsonBody(request)));
+    const route = /^\/spider\/telegram(?:-([a-z][a-z0-9_]{3,31}))?\/3\/([a-z]+)$/i.exec(pathname);
+    if (request.method === "POST" && route) {
+      return json(await catalog(route[2], await jsonBody(request), route[1]));
     }
     const posterPrefix = `/poster/${token}/`;
     if (request.method === "GET" && pathname.startsWith(posterPrefix) && pathname.endsWith(".jpg")) {

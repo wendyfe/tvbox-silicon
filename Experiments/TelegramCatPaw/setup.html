@@ -14,7 +14,8 @@ input{min-width:0}button{width:max-content;max-width:100%}
 .phone{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:.6rem}
 details button{margin-top:.75rem}[hidden]{display:none!important}
 #channels{margin:0;padding:0;list-style:none;display:grid;gap:.5rem}
-#channels li{display:flex;justify-content:space-between;align-items:center;gap:.6rem;overflow-wrap:anywhere}
+#channels li{display:grid;gap:.5rem;overflow-wrap:anywhere;border-bottom:1px solid GrayText;padding:.65rem 0}
+#channels .rename{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem}
 </style>
 <h1>Telegram 源设置</h1>
 <p id="status" role="status">正在读取设置…</p>
@@ -42,6 +43,7 @@ details button{margin-top:.75rem}[hidden]{display:none!important}
   <ul id="channels"></ul>
   <form id="channel-form">
     <label>公开频道链接<input name="url" type="url" autocapitalize="none" placeholder="https://t.me/example_channel" required></label>
+    <label>频道短名（选填）<input name="alias" maxlength="12" placeholder="例如 国漫"></label>
     <button>添加频道</button>
   </form>
 </section>
@@ -90,24 +92,41 @@ function render(result) {
   select('#channel').hidden = select('#account').hidden = !ready;
   select('#identity').textContent = [result.account?.name, result.account?.handle].filter(Boolean).join(' · ') || '已登录';
   const channels = result.channels || [];
-  const channelKey = channels.join(',');
+  const channelKey = JSON.stringify([channels, result.aliases, result.titles]);
   if (displayedChannels !== channelKey) {
     displayedChannels = channelKey;
     select('#channels').replaceChildren(...channels.map(name => {
       const row = document.createElement('li');
-      const label = document.createElement('span');
-      label.textContent = '@' + name;
+      const url = 'https://t.me/' + name;
+      const label = document.createElement('strong');
+      label.textContent = result.titles?.[name] || '@' + name;
+      const link = document.createElement('small');
+      link.textContent = url;
+      const rename = document.createElement('form');
+      rename.className = 'rename';
+      const alias = document.createElement('input');
+      alias.value = typeof result.aliases?.[name] === 'string' ? result.aliases[name] : '';
+      alias.placeholder = '频道短名';
+      alias.maxLength = 12;
+      alias.setAttribute('aria-label', '@' + name + ' 的短名');
+      const save = document.createElement('button');
+      save.textContent = '保存短名';
+      rename.append(alias, save);
+      rename.onsubmit = event => {
+        event.preventDefault();
+        void act('rename-channel', {url, alias: alias.value});
+      };
       const remove = document.createElement('button');
       remove.textContent = '移除';
       remove.setAttribute('aria-label', '移除 @' + name);
       remove.onclick = () => {
-        if (confirm('移除频道 @' + name + '？')) void act('remove-channel', {url: 'https://t.me/' + name});
+        if (confirm('移除频道 @' + name + '？')) void act('remove-channel', {url});
       };
-      row.append(label, remove);
+      row.append(label, link, rename, remove);
       return row;
     }));
   }
-  select('#saved-channel').textContent = channels.length ? '返回源首页可切换频道。' : '尚未添加频道';
+  select('#saved-channel').textContent = channels.length ? '在订阅站点列表选择频道。修改后请刷新订阅。' : '尚未添加频道';
   select('#prompt').textContent = password ? 'Telegram 两步验证密码' :
     ['Telegram 验证码', result.phone].filter(Boolean).join(' · ');
   select('#verify-button').textContent = password ? '确认密码' : '验证并登录';
@@ -119,7 +138,7 @@ function render(result) {
     connecting: '正在联系 Telegram，请稍候…',
     code: '等待验证码',
     password: '等待两步验证',
-    ready: result.channel ? '已登录 · 返回源首页浏览视频' : '已登录 · 请添加频道',
+    ready: result.channel ? '已登录' : '已登录 · 请添加频道',
     interrupted: '本次验证已中断，请返回登录。',
   }[stage] || '请重试。';
 }
@@ -138,9 +157,10 @@ async function act(action, payload) {
     if (action === 'cancel' || action === 'logout' || action === 'reset') stage = undefined;
     if (action === 'channel') {
       channelForm.reset();
-      actionMessage = '频道已添加 · 返回源首页切换频道';
+      actionMessage = '频道已添加，请刷新订阅站点列表。';
     }
-    if (action === 'remove-channel') actionMessage = '频道已移除。';
+    if (action === 'remove-channel') actionMessage = '频道已移除，请刷新订阅站点列表。';
+    if (action === 'rename-channel') actionMessage = '短名已保存，请刷新订阅站点列表。';
     render(result);
   } catch (error) {
     actionMessage = error.message;
@@ -164,7 +184,7 @@ verify.onsubmit = event => {
 };
 channelForm.onsubmit = event => {
   event.preventDefault();
-  void act('channel', {url: channelForm.elements.url.value});
+  void act('channel', Object.fromEntries(new FormData(channelForm)));
 };
 select('#cancel').onclick = () => void act('cancel');
 select('#restart').onclick = () => void act('reset');

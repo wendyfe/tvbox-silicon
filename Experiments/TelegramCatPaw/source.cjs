@@ -80,6 +80,12 @@ function savedChannels(config) {
   return config.channels ?? (config.channel ? [config.channel] : []);
 }
 
+function channelLabel(config, name) {
+  const label = [config.aliases?.[name], config.titles?.[name]].find(value => typeof value === 'string' && value) || name;
+  const characters = Array.from(label);
+  return characters.length > 12 ? characters.slice(0, 11).join('') + '…' : label;
+}
+
 function videoThumb(doc) {
   const sizes = doc.thumbs ?? [];
   return sizes.findLast(size => size instanceof Api.PhotoCachedSize && size.bytes.length <= 256 * 1024)
@@ -128,6 +134,7 @@ async function start() {
   if (!profile || !path.isAbsolute(profile)) throw new Error('CatPaw profile is missing');
   const file = path.join(profile, 'telegram-session.json');
   const pendingFile = path.join(profile, 'telegram-verification-pending');
+  const cacheDir = path.join(profile, 'telegram-catalog-cache');
   const token = randomBytes(24).toString('hex');
   const settings = `/website/${token}`;
   let current, restoring, login, savingChannel;
@@ -136,15 +143,35 @@ async function start() {
   let server;
   const thumbnails = new Map();
   const channelPages = new Map();
+  const refreshing = new Map();
+  let cacheGeneration = 0;
+  let lastTrim = 0;
   const origin = () => `http://127.0.0.1:${server.address().port}`;
   const state = () => ({
     stage, message,
     channel: current?.config.channel ? `https://t.me/${current.config.channel}` : undefined,
     channels: current ? savedChannels(current.config) : [],
+    aliases: current?.config.aliases,
+    titles: current?.config.titles,
     account: current?.account,
     phone: login?.phone,
     canCancel: Boolean(login && !login.finishing && !login.cancelled),
   });
+
+  async function writeCache(filename, data, generation) {
+    const target = path.join(cacheDir, filename);
+    const temp = target + '.' + randomBytes(8).toString('hex');
+    try {
+      if (generation !== cacheGeneration) return;
+      await fs.mkdir(cacheDir, { recursive: true });
+      await fs.writeFile(temp, data, { mode: 0o600 });
+      if (generation === cacheGeneration) await fs.rename(temp, target);
+    } catch {
+      // Cache failures must not prevent browsing.
+    } finally {
+      await fs.rm(temp, { force: true }).catch(() => {});
+    }
+  }
 
   function describe(video, id) {
     const result = describeVideo(video.message, video.name, id);
@@ -166,6 +193,13 @@ async function start() {
     } finally {
       await fs.rm(temp, { force: true });
     }
+  }
+
+  async function storedConfig() {
+    if (current) return current.config;
+    return fs.readFile(file, 'utf8').then(JSON.parse).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
   }
 
   async function accountInfo(client) {
@@ -290,31 +324,46 @@ async function start() {
       stage = 'connecting';
       awaitTelegram(login);
       login.answer(value);
-    } else if (['channel', 'remove-channel'].includes(action) && current) {
+    } else if (['channel', 'rename-channel', 'remove-channel'].includes(action) && current) {
       if (savingChannel) throw problem(409, '正在保存频道，请稍候。');
       const username = channelFromLink(body.url);
       const { client, config } = current;
       const channels = savedChannels(config);
+      const alias = String(body.alias ?? '').trim().replace(/\s+/g, ' ');
+      if (Array.from(alias).length > 12) throw problem(400, '短名最多 12 个字符。');
       savingChannel = true;
       try {
-        let next = channels.filter(name => name !== username);
+        let next = channels;
         let primary = config.channel;
         let entity = current.channel;
+        const aliases = { ...config.aliases };
+        const titles = { ...config.titles };
         if (action === 'channel') {
           if (channels.includes(username)) throw problem(409, '这个频道已添加。');
           if (channels.length >= 20) throw problem(400, '最多可保存 20 个频道。');
           const added = await publicChannel(client, username);
+          titles[username] = added.title;
           next = [...channels, username];
           if (!primary) { primary = username; entity = added; }
-        } else if (username === primary) {
-          primary = next[0];
-          entity = undefined;
+        } else {
+          if (!channels.includes(username)) throw problem(404, '频道未添加。');
+          if (action === 'remove-channel') {
+            next = channels.filter(name => name !== username);
+            delete titles[username];
+            if (username === primary) { primary = next[0]; entity = undefined; }
+          }
         }
-        const saved = { ...config, channels: next, channel: primary, legacyChannel: config.legacyChannel ?? config.channel ?? '' };
+        if (alias && action !== 'remove-channel') aliases[username] = alias;
+        else delete aliases[username];
+        const saved = { ...config, channels: next, channel: primary, aliases, titles, legacyChannel: config.legacyChannel ?? config.channel ?? '' };
         await saveConfig(saved);
         Object.assign(current, { config: saved, channel: entity });
-        thumbnails.clear();
-        if (action === 'remove-channel') channelPages.delete(username);
+        if (action === 'remove-channel') {
+          cacheGeneration++;
+          thumbnails.clear();
+          channelPages.delete(username);
+          await fs.rm(path.join(cacheDir, `page-${username}.json`), { force: true }).catch(() => {});
+        }
         message = undefined;
       } finally {
         savingChannel = false;
@@ -330,8 +379,10 @@ async function start() {
       if (client) await client.invoke(new Api.auth.LogOut());
       await fs.rm(file, { force: true });
       current = undefined;
+      cacheGeneration++;
       thumbnails.clear();
       channelPages.clear();
+      await fs.rm(cacheDir, { recursive: true, force: true }).catch(() => {});
       stage = 'idle';
       message = undefined;
       if (client) await client.disconnect().catch(() => {});
@@ -408,38 +459,53 @@ async function start() {
     }
   }
 
-  async function home() {
-    await beginRestore();
-    const account = current;
-    const names = account ? savedChannels(account.config) : [];
-    const settingsTab = { type_id: 'settings', type_name: '源设置' };
-    if (!names.length) return { class: [settingsTab], list: [setupVideo] };
-
-    const tabs = [];
-    const recent = [];
-    for (let index = 0; index < names.length; index += 4) {
-      const batch = names.slice(index, index + 4);
-      const results = await Promise.all(batch.map(name => channelVideos(account, name).catch(() => ({ items: [] }))));
-      results.forEach(({ title, items }, offset) => {
-        const name = batch[offset];
-        const label = title || `@${name}`;
-        tabs.push({ type_id: `channel-${name}`, type_name: label });
-        recent.push(...items.map(({ date, video }) => ({ date, video: { ...video, vod_remarks: label } })));
-      });
-    }
-    recent.sort((a, b) => b.date - a.date);
-    return { class: [...tabs, settingsTab], list: recent.slice(0, 24).map(item => item.video) };
+  function refreshFirstPage(name) {
+    if (refreshing.has(name)) return refreshing.get(name);
+    const generation = cacheGeneration;
+    const pending = (async () => {
+      await beginRestore();
+      if (!current || !savedChannels(current.config).includes(name)) throw problem(401, '请在配置中心检查 Telegram 登录。');
+      const { items, nextOffset } = await channelVideos(current, name, { paginate: true });
+      const list = items.map(({ video: { vod_pic, ...video } }) => ({ ...video, poster: Boolean(vod_pic) }));
+      const snapshot = { list, nextOffset, updated: Date.now() };
+      await writeCache(`page-${name}.json`, JSON.stringify(snapshot), generation);
+      return snapshot;
+    })().finally(() => {
+      if (refreshing.get(name) === pending) refreshing.delete(name);
+    });
+    refreshing.set(name, pending);
+    return pending;
   }
 
-  async function catalog(action, body) {
+  async function firstPage(name) {
+    const config = await storedConfig();
+    if (!config || !savedChannels(config).includes(name)) return { list: [], pagecount: 1 };
+    let snapshot = await fs.readFile(path.join(cacheDir, `page-${name}.json`), 'utf8')
+      .then(JSON.parse).catch(() => undefined);
+    if (!Array.isArray(snapshot?.list)) snapshot = await refreshFirstPage(name);
+    else if (Date.now() - snapshot.updated >= 60_000) {
+      void refreshFirstPage(name).catch(() => {});
+    }
+    const list = snapshot.list.map(({ poster, ...video }) => poster
+      ? { ...video, vod_pic: `${origin()}/poster/${token}/${video.vod_id}.jpg` }
+      : video);
+    channelPages.set(name, new Map([[1, { list, nextOffset: snapshot.nextOffset }]]));
+    return { list, pagecount: snapshot.nextOffset === undefined ? 1 : 2 };
+  }
+
+  async function catalog(action, body, siteChannel) {
     if (action === 'init') return {};
-    if (action === 'home') return home();
+    if (action === 'home') return siteChannel
+      ? { class: [{ type_id: 'videos', type_name: '视频' }], list: [] }
+      : { class: [], list: [setupVideo] };
     if (action === 'category' && body.id === 'settings') {
       return { list: Number(body.page || 1) === 1 ? [setupVideo] : [], pagecount: 1 };
     }
     if (action === 'detail' && String(body.id) === 'setup') return {
       list: [{ ...setupVideo, vod_content: `打开配置中心设置登录。 ${origin()}${settings}` }],
     };
+    const page = Number(body.page || 1);
+    if (action === 'category' && siteChannel && page === 1) return firstPage(siteChannel);
     await beginRestore();
     if (!current?.config.channel) return { list: action === 'search' ? [] : [setupVideo] };
     if (action === 'detail' || action === 'play') {
@@ -455,12 +521,11 @@ async function start() {
       }] };
     }
     if (action !== 'category' && action !== 'search') throw problem(404, '接口不存在。');
-    const page = Number(body.page || 1);
     if (!Number.isSafeInteger(page) || page < 1 || (action === 'search' && page !== 1)) return { list: [], pagecount: 1 };
     const query = action === 'search' ? String(body.wd || '').trim().slice(0, 100) : '';
     const account = current;
     const category = String(body.id ?? '');
-    const name = action === 'category' && category.startsWith('channel-') ? category.slice(8) : account.config.channel;
+    const name = siteChannel || (action === 'category' && category.startsWith('channel-') ? category.slice(8) : account.config.channel);
     if (action === 'category') return channelPage(account, name, page);
     const { items } = await channelVideos(account, name, { query });
     return { list: items.map(item => item.video), pagecount: 1 };
@@ -484,10 +549,29 @@ async function start() {
   }
 
   async function poster(response, id) {
-    await beginRestore();
+    const match = /^(?:([a-z][a-z0-9_]*)~)?([1-9]\d{0,9})$/i.exec(id);
+    const config = match && await storedConfig();
+    if (!config || !savedChannels(config).includes(match[1] ?? config.legacyChannel ?? config.channel)) {
+      throw problem(404, '没有视频缩略图。');
+    }
     let pending = thumbnails.get(id);
     if (!pending) {
-      pending = readThumbnail(id).catch(error => {
+      const generation = cacheGeneration;
+      pending = (async () => {
+        const filename = `poster-${id}`;
+        const cached = await fs.readFile(path.join(cacheDir, filename)).catch(() => undefined);
+        if (cached?.length) return cached;
+        await beginRestore();
+        const image = await readThumbnail(id);
+        if (Buffer.isBuffer(image) && image.length && image.length <= 256 * 1024) {
+          await writeCache(filename, image, generation);
+          if (Date.now() - lastTrim > 60_000) {
+            lastTrim = Date.now();
+            void trimPosters().catch(() => {});
+          }
+        }
+        return image;
+      })().catch(error => {
         if (thumbnails.get(id) === pending) thumbnails.delete(id);
         throw error;
       });
@@ -501,6 +585,18 @@ async function start() {
       'Content-Type': webp ? 'image/webp' : 'image/jpeg',
       'Content-Length': image.length, 'Cache-Control': 'private, max-age=300',
     }).end(image);
+  }
+
+  async function trimPosters() {
+    const files = (await fs.readdir(cacheDir)).filter(name => /^poster-[a-z0-9_~]+$/i.test(name));
+    if (files.length <= 128) return;
+    const entries = await Promise.all(files.map(async name => {
+      const file = path.join(cacheDir, name);
+      const stat = await fs.stat(file).catch(() => undefined);
+      return { file, date: stat?.mtimeMs ?? 0 };
+    }));
+    entries.sort((a, b) => b.date - a.date);
+    await Promise.all(entries.slice(128).map(({ file }) => fs.rm(file, { force: true })));
   }
 
   async function media(request, response, id) {
@@ -557,9 +653,16 @@ async function start() {
       response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       response.end(JSON.stringify(value));
     };
-    if (request.method === 'GET' && pathname === '/config') return json({
-      video: { sites: [{ key: 'telegram', name: 'Telegram', type: 3, api: spider, searchable: 1, quickSearch: 1 }] },
-    });
+    if (request.method === 'GET' && pathname === '/config') {
+      const config = await storedConfig();
+      const channels = config ? savedChannels(config) : [];
+      const sites = [{ key: 'telegram', name: '配置中心', type: 3, api: spider, searchable: 0, quickSearch: 0 }];
+      sites.push(...channels.map(name => ({
+        key: `telegram-${name}`, name: channelLabel(config, name), type: 3,
+        api: `/spider/telegram-${name}/3`, searchable: 1, quickSearch: 1,
+      })));
+      return json({ video: { sites } });
+    }
     if (request.method === 'GET' && pathname === settings) {
       response.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
@@ -572,8 +675,9 @@ async function start() {
       if (!request.headers['content-type']?.startsWith('application/json')) throw problem(415, '需要 JSON 请求。');
       return json(await configure(pathname.slice(settings.length + 1), await jsonBody(request)));
     }
-    if (request.method === 'POST' && pathname.startsWith(spider + '/')) {
-      return json(await catalog(pathname.slice(spider.length + 1), await jsonBody(request)));
+    const route = /^\/spider\/telegram(?:-([a-z][a-z0-9_]{3,31}))?\/3\/([a-z]+)$/i.exec(pathname);
+    if (request.method === 'POST' && route) {
+      return json(await catalog(route[2], await jsonBody(request), route[1]));
     }
     const posterPrefix = `/poster/${token}/`;
     if (request.method === 'GET' && pathname.startsWith(posterPrefix) && pathname.endsWith('.jpg')) {

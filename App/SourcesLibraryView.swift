@@ -282,6 +282,17 @@ struct SourcesLibraryView: View {
             Button { open { Self.settingsPage(entry) } } label: {
                 Label(L10n.text("Subscription Settings"), systemImage: "slider.horizontal.3")
             }
+            Button {
+                // The address the row stands for, to share or paste elsewhere (#3466).
+                #if os(macOS)
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(entry.address, forType: .string)
+                #else
+                UIPasteboard.general.string = entry.address
+                #endif
+            } label: {
+                Label(L10n.text("Copy"), systemImage: "doc.on.doc")
+            }
             Button(role: .destructive) { removing = entry } label: { Label(L10n.text("Remove"), systemImage: "trash") }
                 .tint(.red)
     }
@@ -458,6 +469,17 @@ struct SourcesLibraryView: View {
                 Button { LXSourceLibrary.shared.setEnabled(source.id, !source.enabled) } label: {
                     Label(L10n.text(source.enabled ? "Turn Off" : "Turn On"), systemImage: source.enabled ? "pause.circle" : "play.circle")
                 }
+            }
+            Button {
+                // The entry's own identifier: the list's address, or the source's id, to share elsewhere (#3501).
+                #if os(macOS)
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(extra.id, forType: .string)
+                #else
+                UIPasteboard.general.string = extra.id
+                #endif
+            } label: {
+                Label(L10n.text("Copy"), systemImage: "doc.on.doc")
             }
             Button(role: .destructive) { extra.remove() } label: { Label(L10n.text("Remove"), systemImage: "trash") }
                 .tint(.red)
@@ -1130,15 +1152,18 @@ private struct SubscriptionCard: View {
                     Text(detail(live: live, loaded: copy != nil)).font(LibraryFont.caption).foregroundStyle(ink.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
-                HStack(spacing: 12) {
-                    if let copy {
+                if let copy, !copy.sites.isEmpty || !copy.lives.isEmpty {
+                    HStack(spacing: 12) {
                         if !copy.sites.isEmpty { count(L10n.text("%lld sources", copy.sites.count), symbol: "l-grid", ink: ink) }
                         if !copy.lives.isEmpty { count(L10n.text("%lld live", copy.lives.count), symbol: "l-radio-tower", ink: ink) }
                     }
-                    status(copy: copy, ink: ink)
+                    .font(LibraryFont.caption)
+                    .lineLimit(1)
                 }
-                .font(LibraryFont.caption)
-                .lineLimit(1)
+                // The refresh time gets its own line: beside the counts a long name squeezes it out (#3576).
+                status(copy: copy, ink: ink)
+                    .font(LibraryFont.caption)
+                    .lineLimit(1)
             }
             Spacer(minLength: 0)
             #if !os(tvOS)
