@@ -36466,6 +36466,7 @@ var setupPage = require_setup();
 var spider = "/spider/telegram/3";
 var setupVideo = { vod_id: "setup", vod_name: "Telegram \u6E90\u8BBE\u7F6E" };
 var videoPageSize = 24;
+var searchBatchLimit = 5;
 function problem(status, message) {
   return Object.assign(new Error(message), { status });
 }
@@ -36867,7 +36868,9 @@ async function start() {
     const legacy = (account.config.legacyChannel ?? account.config.channel) === name;
     const items = [];
     let before = offsetId;
+    let batches = 0;
     do {
+      batches++;
       const start2 = before;
       const options = { limit: 100, offsetId: start2, ...query && { search: query } };
       for await (const message2 of account.client.iterMessages(channel, options)) {
@@ -36880,8 +36883,8 @@ async function start() {
         items.push({ date: Number(message2.date) || 0, video: describe({ ...video, message: message2 }, id) });
         if (!paginate && items.length === videoPageSize) break;
       }
-      if (before === start2) break;
-    } while (paginate);
+      if (before === start2 || !paginate && items.length >= videoPageSize) break;
+    } while (paginate || query && batches < searchBatchLimit);
     return { title: channel.title, items };
   }
   async function channelPage(account, name, page) {
