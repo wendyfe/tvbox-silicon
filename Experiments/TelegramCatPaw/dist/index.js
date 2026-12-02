@@ -37057,8 +37057,20 @@ async function start() {
     let snapshot = await fs.readFile(path.join(cacheDir, `page-${name}.json`), "utf8").then(JSON.parse).catch(() => void 0);
     if (!Array.isArray(snapshot?.list)) snapshot = await refreshFirstPage(name);
     else if (Date.now() - snapshot.updated >= 6e4) {
-      void refreshFirstPage(name).catch(() => {
-      });
+      const fallback = snapshot;
+      let timer;
+      try {
+        snapshot = await Promise.race([
+          refreshFirstPage(name),
+          new Promise((resolve) => {
+            timer = setTimeout(() => resolve(fallback), 8e3);
+          })
+        ]);
+      } catch {
+        snapshot = fallback;
+      } finally {
+        clearTimeout(timer);
+      }
     }
     const list = snapshot.list.map(({ poster: poster2, ...video }) => {
       video.vod_name = videoTitle(video.vod_content, video.vod_name).slice(0, 160);
