@@ -260,7 +260,15 @@ function render(result) {
       const manage = document.createElement('details');
       const actions = document.createElement('div');
       actions.className = 'channel-actions';
-      actions.append(rename, remove);
+      const refresh = document.createElement('button');
+      refresh.textContent = '检查更新';
+      const refreshStatus = document.createElement('p');
+      refreshStatus.setAttribute('role', 'status');
+      refresh.onclick = async () => {
+        refreshStatus.textContent = '正在检查最新视频…';
+        await act('refresh-channel', {url}, refreshStatus);
+      };
+      actions.append(rename, refresh, refreshStatus, remove);
       manage.append(heading, actions);
       row.append(manage);
       return row;
@@ -282,7 +290,7 @@ function render(result) {
     interrupted: '本次验证已中断，请返回登录。',
   }[stage] || '请重试。';
 }
-async function act(action, payload) {
+async function act(action, payload, feedback) {
   if (submitting) return;
   submitting = true;
   revision += 1;
@@ -301,8 +309,12 @@ async function act(action, payload) {
     }
     if (action === 'remove-channel') actionMessage = '频道已移除，请刷新订阅站点列表。';
     if (action === 'rename-channel') actionMessage = '短名已保存，请刷新订阅站点列表。';
+    if (action === 'refresh-channel') {
+      feedback.textContent = '已检查 · ' + new Date(result.checkedAt).toLocaleTimeString() + '，重新打开频道查看。';
+    }
     render(result);
   } catch (error) {
+    if (feedback) feedback.textContent = error.message;
     actionMessage = error.message;
     status.textContent = actionMessage;
   } finally {

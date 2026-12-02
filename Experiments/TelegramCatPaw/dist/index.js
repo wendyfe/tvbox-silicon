@@ -36438,7 +36438,15 @@ function render(result) {
       const manage = document.createElement('details');
       const actions = document.createElement('div');
       actions.className = 'channel-actions';
-      actions.append(rename, remove);
+      const refresh = document.createElement('button');
+      refresh.textContent = '\u68C0\u67E5\u66F4\u65B0';
+      const refreshStatus = document.createElement('p');
+      refreshStatus.setAttribute('role', 'status');
+      refresh.onclick = async () => {
+        refreshStatus.textContent = '\u6B63\u5728\u68C0\u67E5\u6700\u65B0\u89C6\u9891\u2026';
+        await act('refresh-channel', {url}, refreshStatus);
+      };
+      actions.append(rename, refresh, refreshStatus, remove);
       manage.append(heading, actions);
       row.append(manage);
       return row;
@@ -36460,7 +36468,7 @@ function render(result) {
     interrupted: '\u672C\u6B21\u9A8C\u8BC1\u5DF2\u4E2D\u65AD\uFF0C\u8BF7\u8FD4\u56DE\u767B\u5F55\u3002',
   }[stage] || '\u8BF7\u91CD\u8BD5\u3002';
 }
-async function act(action, payload) {
+async function act(action, payload, feedback) {
   if (submitting) return;
   submitting = true;
   revision += 1;
@@ -36479,8 +36487,12 @@ async function act(action, payload) {
     }
     if (action === 'remove-channel') actionMessage = '\u9891\u9053\u5DF2\u79FB\u9664\uFF0C\u8BF7\u5237\u65B0\u8BA2\u9605\u7AD9\u70B9\u5217\u8868\u3002';
     if (action === 'rename-channel') actionMessage = '\u77ED\u540D\u5DF2\u4FDD\u5B58\uFF0C\u8BF7\u5237\u65B0\u8BA2\u9605\u7AD9\u70B9\u5217\u8868\u3002';
+    if (action === 'refresh-channel') {
+      feedback.textContent = '\u5DF2\u68C0\u67E5 \xB7 ' + new Date(result.checkedAt).toLocaleTimeString() + '\uFF0C\u91CD\u65B0\u6253\u5F00\u9891\u9053\u67E5\u770B\u3002';
+    }
     render(result);
   } catch (error) {
+    if (feedback) feedback.textContent = error.message;
     actionMessage = error.message;
     status.textContent = actionMessage;
   } finally {
@@ -36692,7 +36704,10 @@ async function start() {
       if (generation !== cacheGeneration) return;
       await fs.mkdir(cacheDir, { recursive: true });
       await fs.writeFile(temp, data, { mode: 384 });
-      if (generation === cacheGeneration) await fs.rename(temp, target);
+      if (generation === cacheGeneration) {
+        await fs.rename(temp, target);
+        return true;
+      }
     } catch {
     } finally {
       await fs.rm(temp, { force: true }).catch(() => {
@@ -36844,6 +36859,13 @@ async function start() {
   async function configure(action, body) {
     await beginRestore();
     if (action === "status") return state();
+    if (action === "refresh-channel" && current) {
+      const name = channelFromLink(body.url);
+      if (!savedChannels(current.config).includes(name)) throw problem(400, "\u9891\u9053\u672A\u6DFB\u52A0\u3002");
+      const snapshot = await refreshFirstPage(name);
+      if (!snapshot.cached) throw problem(503, "\u5DF2\u8FDE\u63A5 Telegram\uFF0C\u4F46\u4FDD\u5B58\u5217\u8868\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002");
+      return { ...state(), checkedAt: snapshot.updated };
+    }
     if (action === "reset" && !login && ["idle", "interrupted"].includes(stage)) {
       await fs.rm(pendingFile, { force: true });
       stage = "idle";
@@ -37021,8 +37043,8 @@ async function start() {
       const { items, nextOffset } = await channelVideos(current, name, { paginate: true });
       const list = items.map(({ video: { vod_pic, ...video } }) => ({ ...video, poster: Boolean(vod_pic) }));
       const snapshot = { list, nextOffset, updated: Date.now() };
-      await writeCache(`page-${name}.json`, JSON.stringify(snapshot), generation);
-      return snapshot;
+      const cached = await writeCache(`page-${name}.json`, JSON.stringify(snapshot), generation);
+      return { ...snapshot, cached };
     })().finally(() => {
       if (refreshing.get(name) === pending) refreshing.delete(name);
     });

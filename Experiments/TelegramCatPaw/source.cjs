@@ -184,7 +184,10 @@ async function start() {
       if (generation !== cacheGeneration) return;
       await fs.mkdir(cacheDir, { recursive: true });
       await fs.writeFile(temp, data, { mode: 0o600 });
-      if (generation === cacheGeneration) await fs.rename(temp, target);
+      if (generation === cacheGeneration) {
+        await fs.rename(temp, target);
+        return true;
+      }
     } catch {
       // Cache failures must not prevent browsing.
     } finally {
@@ -327,6 +330,13 @@ async function start() {
   async function configure(action, body) {
     await beginRestore();
     if (action === 'status') return state();
+    if (action === 'refresh-channel' && current) {
+      const name = channelFromLink(body.url);
+      if (!savedChannels(current.config).includes(name)) throw problem(400, '频道未添加。');
+      const snapshot = await refreshFirstPage(name);
+      if (!snapshot.cached) throw problem(503, '已连接 Telegram，但保存列表失败，请重试。');
+      return { ...state(), checkedAt: snapshot.updated };
+    }
     if (action === 'reset' && !login && ['idle', 'interrupted'].includes(stage)) {
       await fs.rm(pendingFile, { force: true });
       stage = 'idle';
@@ -496,8 +506,8 @@ async function start() {
       const { items, nextOffset } = await channelVideos(current, name, { paginate: true });
       const list = items.map(({ video: { vod_pic, ...video } }) => ({ ...video, poster: Boolean(vod_pic) }));
       const snapshot = { list, nextOffset, updated: Date.now() };
-      await writeCache(`page-${name}.json`, JSON.stringify(snapshot), generation);
-      return snapshot;
+      const cached = await writeCache(`page-${name}.json`, JSON.stringify(snapshot), generation);
+      return { ...snapshot, cached };
     })().finally(() => {
       if (refreshing.get(name) === pending) refreshing.delete(name);
     });
