@@ -36182,21 +36182,68 @@ var require_setup = __commonJS({
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Telegram \u6E90\u8BBE\u7F6E</title>
 <style>
-:root{color-scheme:light dark;font:17px system-ui}
-body{max-width:33rem;margin:2rem auto;padding:0 1rem}
-h1{font-size:1.6rem}h2{font-size:1.15rem;margin:0}p{margin:0;line-height:1.5;overflow-wrap:anywhere}
-section,form,label{display:grid;gap:.6rem}
-section{gap:1rem;margin:1rem 0;padding:1rem;border:1px solid GrayText;border-radius:1rem}
-form{gap:.85rem}small{color:GrayText}input,button{font:inherit;padding:.6rem;border-radius:.55rem}
-input{min-width:0}button{width:max-content;max-width:100%}
-.phone{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:.6rem}
-details button{margin-top:.75rem}[hidden]{display:none!important}
-#channels{margin:0;padding:0;list-style:none;display:grid;gap:.5rem}
-#channels li{display:grid;gap:.5rem;overflow-wrap:anywhere;border-bottom:1px solid GrayText;padding:.65rem 0}
-#channels .rename{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem}
+:root {
+  color-scheme: light dark;
+  font: 16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --background: #f2f3f9;
+  --surface: #fff;
+  --field: #f5f6fa;
+  --ink: #181a22;
+  --muted: #626675;
+  --line: #e0e2eb;
+  --accent: #344d9c;
+  --tint: #e8edff;
+  --danger: #a53045;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #15161d;
+    --surface: #20222c;
+    --field: #292c38;
+    --ink: #f2f3f8;
+    --muted: #b0b4c5;
+    --line: #383c4a;
+    --accent: #bdccff;
+    --tint: #2b375a;
+    --danger: #ff9aab;
+  }
+}
+* { box-sizing: border-box; }
+body { max-width: 36rem; margin: 0 auto; padding: 1.75rem 1rem 2rem; background: var(--background); color: var(--ink); }
+header { padding: .25rem .25rem .8rem; }
+h1 { margin: 0 0 .65rem; font-size: 1.85rem; letter-spacing: -.025em; }
+h2 { margin: 0; font-size: 1.15rem; }
+h3 { margin: 0; font-size: 1rem; }
+p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+small { color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+#status { display: inline-block; max-width: 100%; background: var(--tint); color: var(--accent); border-radius: 1rem; padding: .5rem .75rem; font-size: .875rem; }
+section, form, label { display: grid; gap: .65rem; }
+section { gap: 1rem; margin: .75rem 0; padding: 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 1.4rem; }
+form { gap: .85rem; }
+label { gap: .35rem; font-weight: 600; }
+input, button { font: inherit; min-height: 44px; border-radius: .8rem; }
+input { width: 100%; min-width: 0; padding: .65rem .75rem; border: 1px solid var(--line); background: var(--field); color: var(--ink); font-weight: 400; }
+button { width: max-content; max-width: 100%; padding: .55rem .9rem; border: 0; background: var(--tint); color: var(--accent); font-weight: 600; cursor: pointer; }
+button.primary { width: 100%; background: var(--accent); color: var(--surface); }
+button.danger { background: transparent; color: var(--danger); padding-inline: 0; }
+button:disabled { opacity: .55; cursor: wait; }
+:is(input, button, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.phone { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .65rem; }
+details summary { cursor: pointer; padding-block: .65rem; color: var(--accent); }
+details > button { margin-top: .35rem; }
+#saved-channel { font-size: .875rem; color: var(--muted); }
+#channels { margin: 0; padding: 0; list-style: none; }
+#channels li { padding: .7rem 0; border-bottom: 1px solid var(--line); }
+.channel-row { display: flex; align-items: center; gap: .7rem; min-width: 0; }
+.channel-icon { display: grid; place-items: center; width: 2.65rem; height: 2.65rem; flex: none; border-radius: .85rem; background: var(--tint); color: var(--accent); font-weight: 700; }
+.channel-info { display: grid; min-width: 0; gap: .15rem; overflow-wrap: anywhere; }
+#channels .rename { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
+[hidden], #channels:empty { display: none !important; }
 </style>
-<h1>Telegram \u6E90\u8BBE\u7F6E</h1>
-<p id="status" role="status">\u6B63\u5728\u8BFB\u53D6\u8BBE\u7F6E\u2026</p>
+<header>
+  <h1>Telegram \u6E90\u8BBE\u7F6E</h1>
+  <p id="status" role="status">\u6B63\u5728\u8BFB\u53D6\u8BBE\u7F6E\u2026</p>
+</header>
 <section id="login" hidden>
   <h2>Telegram \u767B\u5F55</h2>
   <form id="setup" hidden>
@@ -36205,12 +36252,12 @@ details button{margin-top:.75rem}[hidden]{display:none!important}
     <label>API ID <input name="id" inputmode="numeric" required></label>
     <label>API Hash <input name="hash" type="password" autocomplete="off" required></label>
     <small>\u5728 my.telegram.org \u7533\u8BF7 API \u51ED\u636E\u3002\u51ED\u636E\u548C\u4F1A\u8BDD\u4FDD\u5B58\u5728\u672C\u673A\u7684\u6E90\u76EE\u5F55\u3002\u4F7F\u7528\u7B2C\u4E09\u65B9\u5BA2\u6237\u7AEF\u767B\u5F55\u53EF\u80FD\u89E6\u53D1 Telegram \u8D26\u53F7\u9650\u5236\u3002</small>
-    <button>\u53D1\u9001\u9A8C\u8BC1\u7801</button>
+    <button class="primary">\u53D1\u9001\u9A8C\u8BC1\u7801</button>
   </form>
   <form id="verify" hidden>
     <label for="answer" id="prompt">Telegram \u9A8C\u8BC1\u7801</label>
     <input id="answer" name="value" required>
-    <button id="verify-button">\u9A8C\u8BC1\u5E76\u767B\u5F55</button>
+    <button id="verify-button" class="primary">\u9A8C\u8BC1\u5E76\u767B\u5F55</button>
   </form>
   <button id="cancel" hidden>\u53D6\u6D88\u767B\u5F55</button>
   <button id="restart" hidden>\u8FD4\u56DE\u767B\u5F55</button>
@@ -36220,16 +36267,17 @@ details button{margin-top:.75rem}[hidden]{display:none!important}
   <p id="saved-channel"></p>
   <ul id="channels"></ul>
   <form id="channel-form">
+    <h3>\u6DFB\u52A0\u9891\u9053</h3>
     <label>\u516C\u5F00\u9891\u9053\u94FE\u63A5<input name="url" type="url" autocapitalize="none" placeholder="https://t.me/example_channel" required></label>
     <label>\u9891\u9053\u77ED\u540D\uFF08\u9009\u586B\uFF09<input name="alias" maxlength="12" placeholder="\u4F8B\u5982 \u56FD\u6F2B"></label>
-    <button>\u6DFB\u52A0\u9891\u9053</button>
+    <button class="primary">\u6DFB\u52A0\u9891\u9053</button>
   </form>
 </section>
 <section id="account" hidden>
   <h2>Telegram \u8D26\u53F7</h2>
   <p id="identity"></p>
   <small>API \u51ED\u636E\u5DF2\u4FDD\u5B58\u5728\u672C\u673A\u3002</small>
-  <details><summary>\u8D26\u53F7\u7BA1\u7406</summary><button id="logout">\u9000\u51FA\u767B\u5F55\u5E76\u6E05\u9664\u914D\u7F6E</button></details>
+  <details><summary>\u8D26\u53F7\u7BA1\u7406</summary><button id="logout" class="danger">\u9000\u51FA\u767B\u5F55\u5E76\u6E05\u9664\u914D\u7F6E</button></details>
 </section>
 <script>
 const select = selector => document.querySelector(selector);
@@ -36277,13 +36325,25 @@ function render(result) {
       const row = document.createElement('li');
       const url = 'https://t.me/' + name;
       const label = document.createElement('strong');
-      label.textContent = result.titles?.[name] || '@' + name;
+      const title = typeof result.titles?.[name] === 'string' ? result.titles[name] : '';
+      const shortName = typeof result.aliases?.[name] === 'string' ? result.aliases[name] : '';
+      label.textContent = shortName || title || '@' + name;
       const link = document.createElement('small');
-      link.textContent = url;
+      link.textContent = shortName && title && shortName !== title ? title + ' \xB7 ' + url : url;
+      const heading = document.createElement('div');
+      heading.className = 'channel-row';
+      const icon = document.createElement('span');
+      icon.className = 'channel-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = Array.from(shortName || title || name)[0]?.toUpperCase() || 'T';
+      const info = document.createElement('div');
+      info.className = 'channel-info';
+      info.append(label, link);
+      heading.append(icon, info);
       const rename = document.createElement('form');
       rename.className = 'rename';
       const alias = document.createElement('input');
-      alias.value = typeof result.aliases?.[name] === 'string' ? result.aliases[name] : '';
+      alias.value = shortName;
       alias.placeholder = '\u9891\u9053\u77ED\u540D';
       alias.maxLength = 12;
       alias.setAttribute('aria-label', '@' + name + ' \u7684\u77ED\u540D');
@@ -36295,12 +36355,17 @@ function render(result) {
         void act('rename-channel', {url, alias: alias.value});
       };
       const remove = document.createElement('button');
+      remove.className = 'danger';
       remove.textContent = '\u79FB\u9664';
       remove.setAttribute('aria-label', '\u79FB\u9664 @' + name);
       remove.onclick = () => {
         if (confirm('\u79FB\u9664\u9891\u9053 @' + name + '\uFF1F')) void act('remove-channel', {url});
       };
-      row.append(label, link, rename, remove);
+      const manage = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = '\u7BA1\u7406\u9891\u9053';
+      manage.append(summary, rename, remove);
+      row.append(heading, manage);
       return row;
     }));
   }
