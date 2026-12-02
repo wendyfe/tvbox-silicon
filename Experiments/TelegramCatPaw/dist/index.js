@@ -36271,10 +36271,10 @@ function render(result) {
   const channelKey = channels.join(',');
   if (displayedChannels !== channelKey) {
     displayedChannels = channelKey;
-    select('#channels').replaceChildren(...channels.map((name, index) => {
+    select('#channels').replaceChildren(...channels.map(name => {
       const row = document.createElement('li');
       const label = document.createElement('span');
-      label.textContent = '@' + name + (index === 0 ? ' \xB7 \u6700\u65B0' : '');
+      label.textContent = '@' + name;
       const remove = document.createElement('button');
       remove.textContent = '\u79FB\u9664';
       remove.setAttribute('aria-label', '\u79FB\u9664 @' + name);
@@ -36297,7 +36297,7 @@ function render(result) {
     connecting: '\u6B63\u5728\u8054\u7CFB Telegram\uFF0C\u8BF7\u7A0D\u5019\u2026',
     code: '\u7B49\u5F85\u9A8C\u8BC1\u7801',
     password: '\u7B49\u5F85\u4E24\u6B65\u9A8C\u8BC1',
-    ready: result.channel ? '\u5DF2\u767B\u5F55 \xB7 \u8FD4\u56DE\u6620\u5323\u6253\u5F00\u300C\u6700\u65B0\u300D' : '\u5DF2\u767B\u5F55 \xB7 \u8BF7\u6DFB\u52A0\u9891\u9053',
+    ready: result.channel ? '\u5DF2\u767B\u5F55 \xB7 \u8FD4\u56DE\u6E90\u9996\u9875\u6D4F\u89C8\u89C6\u9891' : '\u5DF2\u767B\u5F55 \xB7 \u8BF7\u6DFB\u52A0\u9891\u9053',
     interrupted: '\u672C\u6B21\u9A8C\u8BC1\u5DF2\u4E2D\u65AD\uFF0C\u8BF7\u8FD4\u56DE\u767B\u5F55\u3002',
   }[stage] || '\u8BF7\u91CD\u8BD5\u3002';
 }
@@ -36719,15 +36719,46 @@ async function start() {
     const video = videoOf(result);
     return video ? { client, message: result, ...video } : void 0;
   }
+  async function channelVideos(account, name, query = "") {
+    const channel = await channelEntity(account, name);
+    if (!channel) return { items: [] };
+    const legacy = (account.config.legacyChannel ?? account.config.channel) === name;
+    const items = [];
+    for await (const message2 of account.client.iterMessages(channel, { limit: 100, ...query && { search: query } })) {
+      const video = videoOf(message2);
+      if (!video) continue;
+      const id = legacy ? String(message2.id) : `${name}~${message2.id}`;
+      items.push({ date: Number(message2.date) || 0, video: describe({ ...video, message: message2 }, id) });
+      if (items.length >= 24) break;
+    }
+    return { title: channel.title, items };
+  }
+  async function home() {
+    await beginRestore();
+    const account = current;
+    const names = account ? savedChannels(account.config) : [];
+    const settingsTab = { type_id: "settings", type_name: "\u6E90\u8BBE\u7F6E" };
+    if (!names.length) return { class: [settingsTab], list: [setupVideo] };
+    const tabs = [];
+    const recent = [];
+    for (let index = 0; index < names.length; index += 4) {
+      const batch = names.slice(index, index + 4);
+      const results = await Promise.all(batch.map((name) => channelVideos(account, name).catch(() => ({ items: [] }))));
+      results.forEach(({ title, items }, offset) => {
+        const name = batch[offset];
+        const label = title || `@${name}`;
+        tabs.push({ type_id: `channel-${name}`, type_name: label });
+        recent.push(...items.map(({ date, video }) => ({ date, video: { ...video, vod_remarks: label } })));
+      });
+    }
+    recent.sort((a, b) => b.date - a.date);
+    return { class: [...tabs, settingsTab], list: recent.slice(0, 24).map((item) => item.video) };
+  }
   async function catalog(action, body) {
     if (action === "init") return {};
-    if (action === "home") {
-      await beginRestore();
-      const others = current ? savedChannels(current.config).filter((name2) => name2 !== current.config.channel) : [];
-      return {
-        class: [{ type_id: "latest", type_name: "\u6700\u65B0" }, ...others.map((name2) => ({ type_id: `channel-${name2}`, type_name: `@${name2}` }))],
-        list: [setupVideo]
-      };
+    if (action === "home") return home();
+    if (action === "category" && body.id === "settings") {
+      return { list: Number(body.page || 1) === 1 ? [setupVideo] : [], pagecount: 1 };
     }
     if (action === "detail" && String(body.id) === "setup") return {
       list: [{ ...setupVideo, vod_content: `\u6253\u5F00\u914D\u7F6E\u4E2D\u5FC3\u8BBE\u7F6E\u767B\u5F55\u3002 ${origin()}${settings}` }]
@@ -36752,20 +36783,11 @@ async function start() {
     const page = Number(body.page || 1);
     if (page !== 1) return { list: [], pagecount: 1 };
     const query = action === "search" ? String(body.wd || "").trim().slice(0, 100) : "";
-    const list = [];
     const account = current;
-    const { client, config } = account;
     const category = String(body.id ?? "");
-    const name = action === "category" && category.startsWith("channel-") ? category.slice(8) : config.channel;
-    const channel = await channelEntity(account, name);
-    if (!channel) return { list, pagecount: 1 };
-    const legacy = (config.legacyChannel ?? config.channel) === name;
-    for await (const item of client.iterMessages(channel, { limit: 100, ...query && { search: query } })) {
-      const video = videoOf(item);
-      if (video) list.push(describe({ ...video, message: item }, legacy ? String(item.id) : `${name}~${item.id}`));
-      if (list.length >= 24) break;
-    }
-    return { list, pagecount: 1 };
+    const name = action === "category" && category.startsWith("channel-") ? category.slice(8) : account.config.channel;
+    const { items } = await channelVideos(account, name, query);
+    return { list: items.map((item) => item.video), pagecount: 1 };
   }
   async function readThumbnail(id) {
     const video = await readMessage(id);

@@ -93,10 +93,10 @@ function render(result) {
   const channelKey = channels.join(',');
   if (displayedChannels !== channelKey) {
     displayedChannels = channelKey;
-    select('#channels').replaceChildren(...channels.map((name, index) => {
+    select('#channels').replaceChildren(...channels.map(name => {
       const row = document.createElement('li');
       const label = document.createElement('span');
-      label.textContent = '@' + name + (index === 0 ? ' · 最新' : '');
+      label.textContent = '@' + name;
       const remove = document.createElement('button');
       remove.textContent = '移除';
       remove.setAttribute('aria-label', '移除 @' + name);
@@ -119,7 +119,7 @@ function render(result) {
     connecting: '正在联系 Telegram，请稍候…',
     code: '等待验证码',
     password: '等待两步验证',
-    ready: result.channel ? '已登录 · 返回映匣打开「最新」' : '已登录 · 请添加频道',
+    ready: result.channel ? '已登录 · 返回源首页浏览视频' : '已登录 · 请添加频道',
     interrupted: '本次验证已中断，请返回登录。',
   }[stage] || '请重试。';
 }

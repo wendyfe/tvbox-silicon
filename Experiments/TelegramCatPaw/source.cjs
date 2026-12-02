@@ -350,15 +350,49 @@ async function start() {
     return video ? { client, message: result, ...video } : undefined;
   }
 
+  async function channelVideos(account, name, query = '') {
+    const channel = await channelEntity(account, name);
+    if (!channel) return { items: [] };
+    const legacy = (account.config.legacyChannel ?? account.config.channel) === name;
+    const items = [];
+    for await (const message of account.client.iterMessages(channel, { limit: 100, ...(query && { search: query }) })) {
+      const video = videoOf(message);
+      if (!video) continue;
+      const id = legacy ? String(message.id) : `${name}~${message.id}`;
+      items.push({ date: Number(message.date) || 0, video: describe({ ...video, message }, id) });
+      if (items.length >= 24) break;
+    }
+    return { title: channel.title, items };
+  }
+
+  async function home() {
+    await beginRestore();
+    const account = current;
+    const names = account ? savedChannels(account.config) : [];
+    const settingsTab = { type_id: 'settings', type_name: '源设置' };
+    if (!names.length) return { class: [settingsTab], list: [setupVideo] };
+
+    const tabs = [];
+    const recent = [];
+    for (let index = 0; index < names.length; index += 4) {
+      const batch = names.slice(index, index + 4);
+      const results = await Promise.all(batch.map(name => channelVideos(account, name).catch(() => ({ items: [] }))));
+      results.forEach(({ title, items }, offset) => {
+        const name = batch[offset];
+        const label = title || `@${name}`;
+        tabs.push({ type_id: `channel-${name}`, type_name: label });
+        recent.push(...items.map(({ date, video }) => ({ date, video: { ...video, vod_remarks: label } })));
+      });
+    }
+    recent.sort((a, b) => b.date - a.date);
+    return { class: [...tabs, settingsTab], list: recent.slice(0, 24).map(item => item.video) };
+  }
+
   async function catalog(action, body) {
     if (action === 'init') return {};
-    if (action === 'home') {
-      await beginRestore();
-      const others = current ? savedChannels(current.config).filter(name => name !== current.config.channel) : [];
-      return {
-        class: [{ type_id: 'latest', type_name: '最新' }, ...others.map(name => ({ type_id: `channel-${name}`, type_name: `@${name}` }))],
-        list: [setupVideo],
-      };
+    if (action === 'home') return home();
+    if (action === 'category' && body.id === 'settings') {
+      return { list: Number(body.page || 1) === 1 ? [setupVideo] : [], pagecount: 1 };
     }
     if (action === 'detail' && String(body.id) === 'setup') return {
       list: [{ ...setupVideo, vod_content: `打开配置中心设置登录。 ${origin()}${settings}` }],
@@ -381,20 +415,11 @@ async function start() {
     const page = Number(body.page || 1);
     if (page !== 1) return { list: [], pagecount: 1 };
     const query = action === 'search' ? String(body.wd || '').trim().slice(0, 100) : '';
-    const list = [];
     const account = current;
-    const { client, config } = account;
     const category = String(body.id ?? '');
-    const name = action === 'category' && category.startsWith('channel-') ? category.slice(8) : config.channel;
-    const channel = await channelEntity(account, name);
-    if (!channel) return { list, pagecount: 1 };
-    const legacy = (config.legacyChannel ?? config.channel) === name;
-    for await (const item of client.iterMessages(channel, { limit: 100, ...(query && { search: query }) })) {
-      const video = videoOf(item);
-      if (video) list.push(describe({ ...video, message: item }, legacy ? String(item.id) : `${name}~${item.id}`));
-      if (list.length >= 24) break;
-    }
-    return { list, pagecount: 1 };
+    const name = action === 'category' && category.startsWith('channel-') ? category.slice(8) : account.config.channel;
+    const { items } = await channelVideos(account, name, query);
+    return { list: items.map(item => item.video), pagecount: 1 };
   }
 
   async function readThumbnail(id) {
