@@ -36380,6 +36380,7 @@ var { StringSession } = require_sessions();
 var setupPage = require_setup();
 var spider = "/spider/telegram/3";
 var setupVideo = { vod_id: "setup", vod_name: "Telegram \u6E90\u8BBE\u7F6E" };
+var videoPageSize = 24;
 function problem(status, message) {
   return Object.assign(new Error(message), { status });
 }
@@ -36488,6 +36489,7 @@ async function start() {
   let message;
   let server;
   const thumbnails = /* @__PURE__ */ new Map();
+  const channelPages = /* @__PURE__ */ new Map();
   const origin = () => `http://127.0.0.1:${server.address().port}`;
   const state = () => ({
     stage,
@@ -36681,6 +36683,7 @@ async function start() {
         await saveConfig(saved);
         Object.assign(current, { config: saved, channel: entity });
         thumbnails.clear();
+        if (action === "remove-channel") channelPages.delete(username);
         message = void 0;
       } finally {
         savingChannel = false;
@@ -36698,6 +36701,7 @@ async function start() {
       await fs.rm(file, { force: true });
       current = void 0;
       thumbnails.clear();
+      channelPages.clear();
       stage = "idle";
       message = void 0;
       if (client) await client.disconnect().catch(() => {
@@ -36719,19 +36723,58 @@ async function start() {
     const video = videoOf(result);
     return video ? { client, message: result, ...video } : void 0;
   }
-  async function channelVideos(account, name, query = "") {
+  async function channelVideos(account, name, { query = "", offsetId = 0, paginate = false } = {}) {
     const channel = await channelEntity(account, name);
     if (!channel) return { items: [] };
     const legacy = (account.config.legacyChannel ?? account.config.channel) === name;
     const items = [];
-    for await (const message2 of account.client.iterMessages(channel, { limit: 100, ...query && { search: query } })) {
-      const video = videoOf(message2);
-      if (!video) continue;
-      const id = legacy ? String(message2.id) : `${name}~${message2.id}`;
-      items.push({ date: Number(message2.date) || 0, video: describe({ ...video, message: message2 }, id) });
-      if (items.length >= 24) break;
-    }
+    let before = offsetId;
+    do {
+      const start2 = before;
+      const options = { limit: 100, offsetId: start2, ...query && { search: query } };
+      for await (const message2 of account.client.iterMessages(channel, options)) {
+        if (!message2?.id || before && message2.id >= before) continue;
+        const video = videoOf(message2);
+        if (video && items.length === videoPageSize) return { title: channel.title, items, nextOffset: before };
+        before = message2.id;
+        if (!video) continue;
+        const id = legacy ? String(message2.id) : `${name}~${message2.id}`;
+        items.push({ date: Number(message2.date) || 0, video: describe({ ...video, message: message2 }, id) });
+        if (!paginate && items.length === videoPageSize) break;
+      }
+      if (before === start2) break;
+    } while (paginate);
     return { title: channel.title, items };
+  }
+  async function channelPage(account, name, page) {
+    if (!savedChannels(account.config).includes(name)) return { list: [], pagecount: 1 };
+    let pages = channelPages.get(name);
+    if (!pages || page === 1 && !pages.get(1)?.pending) {
+      pages = /* @__PURE__ */ new Map();
+      channelPages.set(name, pages);
+    }
+    for (let number = 1; number <= page; number++) {
+      let entry = pages.get(number);
+      if (!entry) {
+        const offsetId = number === 1 ? 0 : pages.get(number - 1)?.nextOffset;
+        if (offsetId === void 0) return { list: [], pagecount: number - 1 };
+        entry = {};
+        pages.set(number, entry);
+        const record = entry;
+        record.pending = channelVideos(account, name, { offsetId, paginate: true }).then((result) => {
+          record.nextOffset = result.nextOffset;
+          record.list = result.items.map((item) => item.video);
+        }).catch((error) => {
+          pages.delete(number);
+          throw error;
+        }).finally(() => {
+          record.pending = void 0;
+        });
+      }
+      await entry.pending;
+      if (number === page) return { list: entry.list, pagecount: entry.nextOffset === void 0 ? page : page + 1 };
+      if (entry.nextOffset === void 0) return { list: [], pagecount: number };
+    }
   }
   async function home() {
     await beginRestore();
@@ -36781,12 +36824,13 @@ async function start() {
     }
     if (action !== "category" && action !== "search") throw problem(404, "\u63A5\u53E3\u4E0D\u5B58\u5728\u3002");
     const page = Number(body.page || 1);
-    if (page !== 1) return { list: [], pagecount: 1 };
+    if (!Number.isSafeInteger(page) || page < 1 || action === "search" && page !== 1) return { list: [], pagecount: 1 };
     const query = action === "search" ? String(body.wd || "").trim().slice(0, 100) : "";
     const account = current;
     const category = String(body.id ?? "");
     const name = action === "category" && category.startsWith("channel-") ? category.slice(8) : account.config.channel;
-    const { items } = await channelVideos(account, name, query);
+    if (action === "category") return channelPage(account, name, page);
+    const { items } = await channelVideos(account, name, { query });
     return { list: items.map((item) => item.video), pagecount: 1 };
   }
   async function readThumbnail(id) {
