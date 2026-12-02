@@ -36210,6 +36210,9 @@ const input = verify.elements.value;
 const cancel = document.querySelector('#cancel');
 const logout = document.querySelector('#logout');
 let stage;
+let revision = 0;
+let submitting = false;
+let actionError;
 async function call(action, payload = {}) {
   const response = await fetch(location.pathname + '/' + action, {
     method: 'POST',
@@ -36232,21 +36235,35 @@ function render(result) {
   prompt.textContent = stage === 'password' ? 'Telegram \u4E24\u6B65\u9A8C\u8BC1\u5BC6\u7801' : 'Telegram \u9A8C\u8BC1\u7801';
   input.type = stage === 'password' ? 'password' : 'text';
   input.inputMode = stage === 'password' ? 'text' : 'numeric';
-  status.textContent = result.message || {
-    idle: '\u586B\u5199\u540E\u5F00\u59CB\u767B\u5F55\u3002', connecting: '\u6B63\u5728\u8FDE\u63A5 Telegram\u2026',
+  status.textContent = actionError || result.message || {
+    idle: '\u586B\u5199\u540E\u5F00\u59CB\u767B\u5F55\u3002', connecting: '\u6B63\u5728\u8054\u7CFB Telegram\uFF0C\u8BF7\u7A0D\u5019\u2026',
     code: '\u8BF7\u8F93\u5165 Telegram \u53D1\u6765\u7684\u9A8C\u8BC1\u7801\u3002', password: '\u8BF7\u8F93\u5165\u4E24\u6B65\u9A8C\u8BC1\u5BC6\u7801\u3002',
     ready: '\u5DF2\u767B\u5F55\u3002\u8FD4\u56DE Yingxia \u5237\u65B0\u6E90\u5E76\u6253\u5F00\u300C\u6700\u65B0\u300D\u3002',
   }[stage] || '\u8BF7\u91CD\u8BD5\u3002';
 }
 async function act(action, payload) {
-  try { render(await call(action, payload)); }
-  catch (error) { status.textContent = error.message; }
+  if (submitting) return;
+  submitting = true;
+  revision += 1;
+  actionError = undefined;
+  const buttons = document.querySelectorAll('button');
+  buttons.forEach(button => button.disabled = true);
+  status.textContent = action === 'start' ? '\u6B63\u5728\u63D0\u4EA4\u5E76\u8054\u7CFB Telegram\u2026' : '\u5904\u7406\u4E2D\u2026';
+  try {
+    const result = await call(action, payload);
+    if (action === 'start') setup.elements.hash.value = '';
+    render(result);
+  } catch (error) {
+    actionError = error.message;
+    status.textContent = actionError;
+  } finally {
+    submitting = false;
+    buttons.forEach(button => button.disabled = false);
+  }
 }
 setup.onsubmit = event => {
   event.preventDefault();
-  const payload = Object.fromEntries(new FormData(setup));
-  setup.elements.hash.value = '';
-  void act('start', payload);
+  void act('start', Object.fromEntries(new FormData(setup)));
 };
 verify.onsubmit = event => {
   event.preventDefault();
@@ -36257,8 +36274,14 @@ verify.onsubmit = event => {
 cancel.onclick = () => void act('cancel');
 logout.onclick = () => void act('logout');
 async function poll() {
-  try { render(await call('status')); }
-  catch (error) { status.textContent = error.message; }
+  const requestRevision = revision;
+  try {
+    if (submitting) return;
+    const result = await call('status');
+    if (requestRevision === revision && !submitting) render(result);
+  } catch (error) {
+    if (requestRevision === revision && !submitting && !actionError) status.textContent = error.message;
+  }
   finally { setTimeout(poll, 1200); }
 }
 void poll();
@@ -36380,8 +36403,20 @@ async function start() {
   let server;
   const origin = () => `http://127.0.0.1:${server.address().port}`;
   const state = () => ({ stage, message });
+  function awaitTelegram(job) {
+    clearTimeout(job.networkTimer);
+    job.networkTimer = setTimeout(() => {
+      if (login !== job || job.cancelled) return;
+      job.cancelled = true;
+      stage = "failed";
+      message = "\u8FDE\u63A5 Telegram \u8D85\u65F6\u3002\u8BF7\u786E\u8BA4\u8FD9\u53F0 iPhone \u80FD\u8BBF\u95EE Telegram\uFF0C\u7136\u540E\u518D\u8BD5\u3002";
+      void job.client.disconnect().catch(() => {
+      });
+    }, 3e4);
+  }
   function prompt(job, step) {
     if (job.cancelled) throw problem(400, "\u767B\u5F55\u5DF2\u53D6\u6D88\u3002");
+    clearTimeout(job.networkTimer);
     stage = step;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(problem(408, "\u767B\u5F55\u8F93\u5165\u8D85\u65F6\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55\u3002")), 18e4);
@@ -36426,6 +36461,7 @@ async function start() {
   async function signIn(job, config) {
     const { client } = job;
     try {
+      awaitTelegram(job);
       await client.start({
         phoneNumber: config.phone,
         phoneCode: () => prompt(job, "code"),
@@ -36437,7 +36473,7 @@ async function start() {
       if (job.cancelled) return;
       const channel = await publicChannel(client, config.channel);
       if (job.cancelled) return;
-      const temp = `${file}.${token}`;
+      const temp = `${file}.${job.id}`;
       try {
         await fs.writeFile(temp, JSON.stringify({
           id: config.id,
@@ -36462,6 +36498,7 @@ async function start() {
         message = errorMessage(error);
       }
     } finally {
+      clearTimeout(job.networkTimer);
       if (current?.client !== client) await client.disconnect().catch(() => {
       });
       if (login === job) login = void 0;
@@ -36473,7 +36510,7 @@ async function start() {
     if (action === "start") {
       if (login || current) throw problem(409, "\u8BF7\u5148\u5B8C\u6210\u6216\u53D6\u6D88\u5F53\u524D\u767B\u5F55\u3002");
       const config = credentials(body);
-      const job = { client: createTelegram(config), cancelled: false };
+      const job = { id: randomBytes(12).toString("hex"), client: createTelegram(config), cancelled: false };
       login = job;
       stage = "connecting";
       message = void 0;
@@ -36482,9 +36519,11 @@ async function start() {
       const value = String(body.value ?? "");
       if (!value.trim() || value.length > 256 || !login?.answer) throw problem(400, "\u5F53\u524D\u6CA1\u6709\u7B49\u5F85\u8F93\u5165\u7684\u767B\u5F55\u6B65\u9AA4\u3002");
       stage = "connecting";
+      awaitTelegram(login);
       login.answer(value);
     } else if (action === "cancel" && login) {
       login.cancelled = true;
+      clearTimeout(login.networkTimer);
       login.reject?.();
       await login.client.disconnect().catch(() => {
       });
