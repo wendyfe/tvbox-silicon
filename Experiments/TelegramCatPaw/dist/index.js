@@ -36257,7 +36257,7 @@ h1 { font-size: 1.2rem; }
 section { background: transparent; padding: 0; margin: 1.25rem 0; gap: .7rem; }
 section h2 { font-size: 1.45rem; letter-spacing: -.025em; }
 #channels { display:grid; gap:.65rem; }
-#channels li, #channel-form, .account-card {
+#channels li, .add-card, .account-card {
   background: var(--glass);
   border: 1px solid var(--rim);
   border-radius: 1.35rem;
@@ -36273,13 +36273,31 @@ section h2 { font-size: 1.45rem; letter-spacing: -.025em; }
 .channel-info strong { font-size: 1.05rem; }
 .channel-info small { font-size: .82rem; }
 .channel-actions { padding: .15rem .9rem .7rem; }
-#channel-form, .account-card { padding: .95rem; }
+#channel-form { padding: .15rem .9rem .9rem; }
 #channel-form label { font-size:.875rem; }
 #channel-form button.primary { width:auto; color:var(--ink); background:var(--glass); border:1px solid var(--rim); border-radius:999px; padding-inline:1.05rem; }
 @media (prefers-color-scheme: dark) {
   :root { --background:#171922; --glass:linear-gradient(150deg,#303341,#252833); --rim:#414557; --sheen:#424655; }
 }
 .account-card { display:block; padding:0; }
+
+.action-row {
+  display:flex; align-items:center; gap:.65rem; width:100%; margin-top:.65rem;
+  min-height:46px; padding:.6rem .1rem; border-radius:0;
+  border-top:1px solid var(--line); color:var(--danger);
+  background:transparent; text-align:left; font-weight:500;
+}
+.action-row .action-icon { width:1.15rem; text-align:center; font-size:1.1rem; }
+.action-row:active { background:var(--field); }
+.account-card .action-row { margin-top:0; }
+#channels .rename button { border-radius:999px; }
+
+.channel-icon { background:linear-gradient(145deg,var(--icon-light,#9e9ff8),var(--icon-dark,#6059c9)); box-shadow:inset 0 1px 2px #ffffff70,0 4px 9px #252a441c; }
+.channel-icon[data-tone="green"] { --icon-light:#8dd4bb; --icon-dark:#398776; }
+.channel-icon[data-tone="plum"] { --icon-light:#c8a8e4; --icon-dark:#8660b1; }
+.channel-icon[data-tone="gold"] { --icon-light:#edc181; --icon-dark:#ac7137; }
+.add-card .channel-icon { --icon-light:#f6f7fd; --icon-dark:#d6dae8; color:#51576d; }
+.account-card .channel-icon { --icon-light:#81c7fa; --icon-dark:#337cbe; }
 </style>
 <header>
   <h1>Telegram \u6E90\u8BBE\u7F6E</h1>
@@ -36307,12 +36325,17 @@ section h2 { font-size: 1.45rem; letter-spacing: -.025em; }
   <h2>\u9891\u9053</h2>
   <p id="saved-channel"></p>
   <ul id="channels"></ul>
-  <form id="channel-form">
-    <h3>\u6DFB\u52A0\u9891\u9053</h3>
+  <details class="add-card">
+    <summary class="channel-row">
+      <span class="channel-icon" aria-hidden="true">+</span>
+      <span class="channel-info"><strong>\u6DFB\u52A0\u9891\u9053</strong></span>
+    </summary>
+    <form id="channel-form">
     <label>\u516C\u5F00\u9891\u9053\u94FE\u63A5<input name="url" type="url" autocapitalize="none" placeholder="https://t.me/example_channel" required></label>
     <label>\u9891\u9053\u77ED\u540D\uFF08\u9009\u586B\uFF09<input name="alias" maxlength="12" placeholder="\u4F8B\u5982 \u56FD\u6F2B"></label>
     <button class="primary">\u6DFB\u52A0\u9891\u9053</button>
-  </form>
+    </form>
+  </details>
 </section>
 <section id="account" hidden>
   <h2>Telegram \u8D26\u53F7</h2>
@@ -36321,7 +36344,7 @@ section h2 { font-size: 1.45rem; letter-spacing: -.025em; }
       <span class="channel-icon" aria-hidden="true">T</span>
       <span class="channel-info"><strong id="identity"></strong><small>API \u51ED\u636E\u5DF2\u4FDD\u5B58\u5728\u672C\u673A</small></span>
     </summary>
-    <div class="channel-actions"><button id="logout" class="danger">\u9000\u51FA\u767B\u5F55\u5E76\u6E05\u9664\u914D\u7F6E</button></div>
+    <div class="channel-actions"><button id="logout" class="action-row"><span class="action-icon" aria-hidden="true">\u21AA</span>\u9000\u51FA\u767B\u5F55</button></div>
   </details>
 </section>
 <script>
@@ -36379,6 +36402,8 @@ function render(result) {
       heading.className = 'channel-row';
       const icon = document.createElement('span');
       icon.className = 'channel-icon';
+      const tone = Array.from(name).reduce((value, character) => (value * 31 + character.codePointAt(0)) >>> 0, 0) % 4;
+      icon.dataset.tone = ['indigo', 'green', 'plum', 'gold'][tone];
       icon.setAttribute('aria-hidden', 'true');
       icon.textContent = Array.from(shortName || title || name)[0]?.toUpperCase() || 'T';
       const info = document.createElement('div');
@@ -36393,15 +36418,19 @@ function render(result) {
       alias.maxLength = 12;
       alias.setAttribute('aria-label', '@' + name + ' \u7684\u77ED\u540D');
       const save = document.createElement('button');
-      save.textContent = '\u4FDD\u5B58\u77ED\u540D';
+      save.textContent = '\u4FDD\u5B58';
       rename.append(alias, save);
       rename.onsubmit = event => {
         event.preventDefault();
         void act('rename-channel', {url, alias: alias.value});
       };
       const remove = document.createElement('button');
-      remove.className = 'danger';
-      remove.textContent = '\u79FB\u9664';
+      remove.className = 'action-row';
+      const removeIcon = document.createElement('span');
+      removeIcon.className = 'action-icon';
+      removeIcon.setAttribute('aria-hidden', 'true');
+      removeIcon.textContent = '\u2296';
+      remove.append(removeIcon, '\u79FB\u9664\u9891\u9053');
       remove.setAttribute('aria-label', '\u79FB\u9664 @' + name);
       remove.onclick = () => {
         if (confirm('\u79FB\u9664\u9891\u9053 @' + name + '\uFF1F')) void act('remove-channel', {url});
