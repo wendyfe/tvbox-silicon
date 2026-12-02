@@ -13,6 +13,8 @@ form{gap:.85rem}small{color:GrayText}input,button{font:inherit;padding:.6rem;bor
 input{min-width:0}button{width:max-content;max-width:100%}
 .phone{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:.6rem}
 details button{margin-top:.75rem}[hidden]{display:none!important}
+#channels{margin:0;padding:0;list-style:none;display:grid;gap:.5rem}
+#channels li{display:flex;justify-content:space-between;align-items:center;gap:.6rem;overflow-wrap:anywhere}
 </style>
 <h1>Telegram 源设置</h1>
 <p id="status" role="status">正在读取设置…</p>
@@ -37,9 +39,10 @@ details button{margin-top:.75rem}[hidden]{display:none!important}
 <section id="channel" hidden>
   <h2>频道</h2>
   <p id="saved-channel"></p>
+  <ul id="channels"></ul>
   <form id="channel-form">
     <label>公开频道链接<input name="url" type="url" autocapitalize="none" placeholder="https://t.me/example_channel" required></label>
-    <button>保存频道</button>
+    <button>添加频道</button>
   </form>
 </section>
 <section id="account" hidden>
@@ -56,7 +59,7 @@ const verify = select('#verify');
 const input = verify.elements.value;
 const channelForm = select('#channel-form');
 const waiting = ['connecting', 'code', 'password'];
-let stage, previousChannel, actionMessage;
+let stage, displayedChannels, actionMessage;
 let revision = 0;
 let submitting = false;
 async function call(action, payload = {}) {
@@ -86,11 +89,25 @@ function render(result) {
   select('#restart').hidden = stage !== 'interrupted';
   select('#channel').hidden = select('#account').hidden = !ready;
   select('#identity').textContent = [result.account?.name, result.account?.handle].filter(Boolean).join(' · ') || '已登录';
-  if (previousChannel !== result.channel) {
-    previousChannel = result.channel;
-    channelForm.elements.url.value = result.channel || '';
+  const channels = result.channels || [];
+  const channelKey = channels.join(',');
+  if (displayedChannels !== channelKey) {
+    displayedChannels = channelKey;
+    select('#channels').replaceChildren(...channels.map((name, index) => {
+      const row = document.createElement('li');
+      const label = document.createElement('span');
+      label.textContent = '@' + name + (index === 0 ? ' · 最新' : '');
+      const remove = document.createElement('button');
+      remove.textContent = '移除';
+      remove.setAttribute('aria-label', '移除 @' + name);
+      remove.onclick = () => {
+        if (confirm('移除频道 @' + name + '？')) void act('remove-channel', {url: 'https://t.me/' + name});
+      };
+      row.append(label, remove);
+      return row;
+    }));
   }
-  select('#saved-channel').textContent = result.channel ? '当前频道 · ' + result.channel : '尚未设置频道';
+  select('#saved-channel').textContent = channels.length ? '返回源首页可切换频道。' : '尚未添加频道';
   select('#prompt').textContent = password ? 'Telegram 两步验证密码' :
     ['Telegram 验证码', result.phone].filter(Boolean).join(' · ');
   select('#verify-button').textContent = password ? '确认密码' : '验证并登录';
@@ -120,9 +137,10 @@ async function act(action, payload) {
     if (action === 'answer') input.value = '';
     if (action === 'cancel' || action === 'logout' || action === 'reset') stage = undefined;
     if (action === 'channel') {
-      channelForm.elements.url.value = result.channel;
-      actionMessage = '频道已保存 · 返回映匣打开「最新」';
+      channelForm.reset();
+      actionMessage = '频道已添加 · 返回源首页切换频道';
     }
+    if (action === 'remove-channel') actionMessage = '频道已移除。';
     render(result);
   } catch (error) {
     actionMessage = error.message;

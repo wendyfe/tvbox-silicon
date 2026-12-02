@@ -36191,6 +36191,8 @@ form{gap:.85rem}small{color:GrayText}input,button{font:inherit;padding:.6rem;bor
 input{min-width:0}button{width:max-content;max-width:100%}
 .phone{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:.6rem}
 details button{margin-top:.75rem}[hidden]{display:none!important}
+#channels{margin:0;padding:0;list-style:none;display:grid;gap:.5rem}
+#channels li{display:flex;justify-content:space-between;align-items:center;gap:.6rem;overflow-wrap:anywhere}
 </style>
 <h1>Telegram \u6E90\u8BBE\u7F6E</h1>
 <p id="status" role="status">\u6B63\u5728\u8BFB\u53D6\u8BBE\u7F6E\u2026</p>
@@ -36215,9 +36217,10 @@ details button{margin-top:.75rem}[hidden]{display:none!important}
 <section id="channel" hidden>
   <h2>\u9891\u9053</h2>
   <p id="saved-channel"></p>
+  <ul id="channels"></ul>
   <form id="channel-form">
     <label>\u516C\u5F00\u9891\u9053\u94FE\u63A5<input name="url" type="url" autocapitalize="none" placeholder="https://t.me/example_channel" required></label>
-    <button>\u4FDD\u5B58\u9891\u9053</button>
+    <button>\u6DFB\u52A0\u9891\u9053</button>
   </form>
 </section>
 <section id="account" hidden>
@@ -36234,7 +36237,7 @@ const verify = select('#verify');
 const input = verify.elements.value;
 const channelForm = select('#channel-form');
 const waiting = ['connecting', 'code', 'password'];
-let stage, previousChannel, actionMessage;
+let stage, displayedChannels, actionMessage;
 let revision = 0;
 let submitting = false;
 async function call(action, payload = {}) {
@@ -36264,11 +36267,25 @@ function render(result) {
   select('#restart').hidden = stage !== 'interrupted';
   select('#channel').hidden = select('#account').hidden = !ready;
   select('#identity').textContent = [result.account?.name, result.account?.handle].filter(Boolean).join(' \xB7 ') || '\u5DF2\u767B\u5F55';
-  if (previousChannel !== result.channel) {
-    previousChannel = result.channel;
-    channelForm.elements.url.value = result.channel || '';
+  const channels = result.channels || [];
+  const channelKey = channels.join(',');
+  if (displayedChannels !== channelKey) {
+    displayedChannels = channelKey;
+    select('#channels').replaceChildren(...channels.map((name, index) => {
+      const row = document.createElement('li');
+      const label = document.createElement('span');
+      label.textContent = '@' + name + (index === 0 ? ' \xB7 \u6700\u65B0' : '');
+      const remove = document.createElement('button');
+      remove.textContent = '\u79FB\u9664';
+      remove.setAttribute('aria-label', '\u79FB\u9664 @' + name);
+      remove.onclick = () => {
+        if (confirm('\u79FB\u9664\u9891\u9053 @' + name + '\uFF1F')) void act('remove-channel', {url: 'https://t.me/' + name});
+      };
+      row.append(label, remove);
+      return row;
+    }));
   }
-  select('#saved-channel').textContent = result.channel ? '\u5F53\u524D\u9891\u9053 \xB7 ' + result.channel : '\u5C1A\u672A\u8BBE\u7F6E\u9891\u9053';
+  select('#saved-channel').textContent = channels.length ? '\u8FD4\u56DE\u6E90\u9996\u9875\u53EF\u5207\u6362\u9891\u9053\u3002' : '\u5C1A\u672A\u6DFB\u52A0\u9891\u9053';
   select('#prompt').textContent = password ? 'Telegram \u4E24\u6B65\u9A8C\u8BC1\u5BC6\u7801' :
     ['Telegram \u9A8C\u8BC1\u7801', result.phone].filter(Boolean).join(' \xB7 ');
   select('#verify-button').textContent = password ? '\u786E\u8BA4\u5BC6\u7801' : '\u9A8C\u8BC1\u5E76\u767B\u5F55';
@@ -36298,9 +36315,10 @@ async function act(action, payload) {
     if (action === 'answer') input.value = '';
     if (action === 'cancel' || action === 'logout' || action === 'reset') stage = undefined;
     if (action === 'channel') {
-      channelForm.elements.url.value = result.channel;
-      actionMessage = '\u9891\u9053\u5DF2\u4FDD\u5B58 \xB7 \u8FD4\u56DE\u6620\u5323\u6253\u5F00\u300C\u6700\u65B0\u300D';
+      channelForm.reset();
+      actionMessage = '\u9891\u9053\u5DF2\u6DFB\u52A0 \xB7 \u8FD4\u56DE\u6E90\u9996\u9875\u5207\u6362\u9891\u9053';
     }
+    if (action === 'remove-channel') actionMessage = '\u9891\u9053\u5DF2\u79FB\u9664\u3002';
     render(result);
   } catch (error) {
     actionMessage = error.message;
@@ -36417,6 +36435,13 @@ function channelFromLink(value) {
   if (!match) throw problem(400, "\u8BF7\u8F93\u5165\u516C\u5F00\u9891\u9053\u7684\u5B8C\u6574\u94FE\u63A5\uFF0C\u4F8B\u5982 https://t.me/example_channel\u3002");
   return match[1].toLowerCase();
 }
+function savedChannels(config) {
+  return config.channels ?? (config.channel ? [config.channel] : []);
+}
+function videoThumb(doc) {
+  const sizes = doc.thumbs ?? [];
+  return sizes.findLast((size) => size instanceof Api.PhotoCachedSize && size.bytes.length <= 256 * 1024) ?? sizes.findLast((size) => size instanceof Api.PhotoSize && size.size > 0 && size.size <= 256 * 1024) ?? sizes.find((size) => size instanceof Api.PhotoStrippedSize);
+}
 function createTelegram(config) {
   const client = new TelegramClient(new StringSession(config.session || ""), config.id, config.hash, {
     connectionRetries: 2,
@@ -36462,15 +36487,27 @@ async function start() {
   let stage = "idle";
   let message;
   let server;
+  const thumbnails = /* @__PURE__ */ new Map();
   const origin = () => `http://127.0.0.1:${server.address().port}`;
   const state = () => ({
     stage,
     message,
     channel: current?.config.channel ? `https://t.me/${current.config.channel}` : void 0,
+    channels: current ? savedChannels(current.config) : [],
     account: current?.account,
     phone: login?.phone,
     canCancel: Boolean(login && !login.finishing && !login.cancelled)
   });
+  function describe(video, id) {
+    const result = describeVideo(video.message, video.name, id);
+    if (videoThumb(video.doc)) result.vod_pic = `${origin()}/poster/${token}/${id}.jpg`;
+    return result;
+  }
+  async function channelEntity(account, name) {
+    if (!savedChannels(account.config).includes(name)) return;
+    if (name === account.config.channel && account.channel) return account.channel;
+    return publicChannel(account.client, name);
+  }
   async function saveConfig(config) {
     const temp = `${file}.${randomBytes(12).toString("hex")}`;
     try {
@@ -36617,16 +36654,33 @@ async function start() {
       stage = "connecting";
       awaitTelegram(login);
       login.answer(value);
-    } else if (action === "channel" && current) {
+    } else if (["channel", "remove-channel"].includes(action) && current) {
       if (savingChannel) throw problem(409, "\u6B63\u5728\u4FDD\u5B58\u9891\u9053\uFF0C\u8BF7\u7A0D\u5019\u3002");
       const username = channelFromLink(body.url);
       const { client, config } = current;
+      const channels = savedChannels(config);
       savingChannel = true;
       try {
-        const channel = await publicChannel(client, username);
-        const saved = { ...config, channel: username, legacyChannel: config.legacyChannel ?? config.channel ?? "" };
+        let next = channels.filter((name) => name !== username);
+        let primary = config.channel;
+        let entity = current.channel;
+        if (action === "channel") {
+          if (channels.includes(username)) throw problem(409, "\u8FD9\u4E2A\u9891\u9053\u5DF2\u6DFB\u52A0\u3002");
+          if (channels.length >= 20) throw problem(400, "\u6700\u591A\u53EF\u4FDD\u5B58 20 \u4E2A\u9891\u9053\u3002");
+          const added = await publicChannel(client, username);
+          next = [...channels, username];
+          if (!primary) {
+            primary = username;
+            entity = added;
+          }
+        } else if (username === primary) {
+          primary = next[0];
+          entity = void 0;
+        }
+        const saved = { ...config, channels: next, channel: primary, legacyChannel: config.legacyChannel ?? config.channel ?? "" };
         await saveConfig(saved);
-        Object.assign(current, { config: saved, channel });
+        Object.assign(current, { config: saved, channel: entity });
+        thumbnails.clear();
         message = void 0;
       } finally {
         savingChannel = false;
@@ -36643,6 +36697,7 @@ async function start() {
       if (client) await client.invoke(new Api.auth.LogOut());
       await fs.rm(file, { force: true });
       current = void 0;
+      thumbnails.clear();
       stage = "idle";
       message = void 0;
       if (client) await client.disconnect().catch(() => {
@@ -36653,26 +36708,32 @@ async function start() {
     return state();
   }
   async function readMessage(id) {
-    if (!current?.channel) return;
-    const { client, channel, config } = current;
+    if (!current) return;
+    const account = current;
+    const { client, config } = account;
     const match = /^(?:([a-z][a-z0-9_]*)~)?([1-9]\d{0,9})$/i.exec(id);
     if (!match || Number(match[2]) > 2147483647) return;
-    if ((match[1] ?? config.legacyChannel ?? config.channel) !== config.channel) return;
+    const channel = await channelEntity(account, match[1] ?? config.legacyChannel ?? config.channel);
+    if (!channel) return;
     const [result] = await client.getMessages(channel, { ids: [Number(match[2])] });
     const video = videoOf(result);
     return video ? { client, message: result, ...video } : void 0;
   }
   async function catalog(action, body) {
     if (action === "init") return {};
-    if (action === "home") return {
-      class: [{ type_id: "latest", type_name: "\u6700\u65B0" }],
-      list: [setupVideo]
-    };
+    if (action === "home") {
+      await beginRestore();
+      const others = current ? savedChannels(current.config).filter((name2) => name2 !== current.config.channel) : [];
+      return {
+        class: [{ type_id: "latest", type_name: "\u6700\u65B0" }, ...others.map((name2) => ({ type_id: `channel-${name2}`, type_name: `@${name2}` }))],
+        list: [setupVideo]
+      };
+    }
     if (action === "detail" && String(body.id) === "setup") return {
       list: [{ ...setupVideo, vod_content: `\u6253\u5F00\u914D\u7F6E\u4E2D\u5FC3\u8BBE\u7F6E\u767B\u5F55\u3002 ${origin()}${settings}` }]
     };
     await beginRestore();
-    if (!current?.channel) return { list: action === "search" ? [] : [setupVideo] };
+    if (!current?.config.channel) return { list: action === "search" ? [] : [setupVideo] };
     if (action === "detail" || action === "play") {
       const id = String(body.id ?? "");
       const video = await readMessage(id);
@@ -36682,7 +36743,7 @@ async function start() {
         url: `${origin()}${spider}/proxy/${token}/${id}/video.mp4`
       };
       return { list: [{
-        ...describeVideo(video.message, video.name, id),
+        ...describe(video, id),
         vod_play_from: "Telegram",
         vod_play_url: `\u64AD\u653E$${id}`
       }] };
@@ -36692,14 +36753,62 @@ async function start() {
     if (page !== 1) return { list: [], pagecount: 1 };
     const query = action === "search" ? String(body.wd || "").trim().slice(0, 100) : "";
     const list = [];
-    const { client, channel, config } = current;
-    const legacy = (config.legacyChannel ?? config.channel) === config.channel;
+    const account = current;
+    const { client, config } = account;
+    const category = String(body.id ?? "");
+    const name = action === "category" && category.startsWith("channel-") ? category.slice(8) : config.channel;
+    const channel = await channelEntity(account, name);
+    if (!channel) return { list, pagecount: 1 };
+    const legacy = (config.legacyChannel ?? config.channel) === name;
     for await (const item of client.iterMessages(channel, { limit: 100, ...query && { search: query } })) {
       const video = videoOf(item);
-      if (video) list.push(describeVideo(item, video.name, legacy ? String(item.id) : `${config.channel}~${item.id}`));
+      if (video) list.push(describe({ ...video, message: item }, legacy ? String(item.id) : `${name}~${item.id}`));
       if (list.length >= 24) break;
     }
     return { list, pagecount: 1 };
+  }
+  async function readThumbnail(id) {
+    const video = await readMessage(id);
+    const size = video && videoThumb(video.doc);
+    if (!size) throw problem(404, "\u6CA1\u6709\u89C6\u9891\u7F29\u7565\u56FE\u3002");
+    if (!(size instanceof Api.PhotoSize)) {
+      return video.client.downloadMedia(video.message.media, { thumb: size });
+    }
+    const file2 = new Api.InputDocumentFileLocation({
+      id: video.doc.id,
+      accessHash: video.doc.accessHash,
+      fileReference: video.doc.fileReference,
+      thumbSize: size.type
+    });
+    const chunks = [];
+    for await (const chunk of video.client.iterDownload({
+      file: file2,
+      dcId: video.doc.dcId,
+      fileSize: bigInt(size.size),
+      requestSize: 256 * 1024,
+      limit: 1
+    })) chunks.push(chunk.subarray(0, size.size));
+    return Buffer.concat(chunks);
+  }
+  async function poster(response, id) {
+    await beginRestore();
+    let pending = thumbnails.get(id);
+    if (!pending) {
+      pending = readThumbnail(id).catch((error) => {
+        if (thumbnails.get(id) === pending) thumbnails.delete(id);
+        throw error;
+      });
+      thumbnails.set(id, pending);
+      if (thumbnails.size > 48) thumbnails.delete(thumbnails.keys().next().value);
+    }
+    const image = await pending;
+    if (!Buffer.isBuffer(image) || !image.length) throw problem(404, "\u6CA1\u6709\u89C6\u9891\u7F29\u7565\u56FE\u3002");
+    const webp = image.subarray(8, 12).toString() === "WEBP";
+    response.writeHead(200, {
+      "Content-Type": webp ? "image/webp" : "image/jpeg",
+      "Content-Length": image.length,
+      "Cache-Control": "private, max-age=300"
+    }).end(image);
   }
   async function media(request, response, id) {
     await beginRestore();
@@ -36775,6 +36884,10 @@ async function start() {
     }
     if (request.method === "POST" && pathname.startsWith(spider + "/")) {
       return json(await catalog(pathname.slice(spider.length + 1), await jsonBody(request)));
+    }
+    const posterPrefix = `/poster/${token}/`;
+    if (request.method === "GET" && pathname.startsWith(posterPrefix) && pathname.endsWith(".jpg")) {
+      return poster(response, pathname.slice(posterPrefix.length, -4));
     }
     const mediaPrefix = `${spider}/proxy/${token}/`;
     if (["GET", "HEAD"].includes(request.method) && pathname.startsWith(mediaPrefix)) {

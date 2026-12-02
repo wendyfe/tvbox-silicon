@@ -75,6 +75,17 @@ function channelFromLink(value) {
   return match[1].toLowerCase();
 }
 
+function savedChannels(config) {
+  return config.channels ?? (config.channel ? [config.channel] : []);
+}
+
+function videoThumb(doc) {
+  const sizes = doc.thumbs ?? [];
+  return sizes.findLast(size => size instanceof Api.PhotoCachedSize && size.bytes.length <= 256 * 1024)
+    ?? sizes.findLast(size => size instanceof Api.PhotoSize && size.size > 0 && size.size <= 256 * 1024)
+    ?? sizes.find(size => size instanceof Api.PhotoStrippedSize);
+}
+
 function createTelegram(config) {
   const client = new TelegramClient(new StringSession(config.session || ''), config.id, config.hash, {
     connectionRetries: 2, requestRetries: 1, floodSleepThreshold: 0,
@@ -122,14 +133,28 @@ async function start() {
   let stage = 'idle';
   let message;
   let server;
+  const thumbnails = new Map();
   const origin = () => `http://127.0.0.1:${server.address().port}`;
   const state = () => ({
     stage, message,
     channel: current?.config.channel ? `https://t.me/${current.config.channel}` : undefined,
+    channels: current ? savedChannels(current.config) : [],
     account: current?.account,
     phone: login?.phone,
     canCancel: Boolean(login && !login.finishing && !login.cancelled),
   });
+
+  function describe(video, id) {
+    const result = describeVideo(video.message, video.name, id);
+    if (videoThumb(video.doc)) result.vod_pic = `${origin()}/poster/${token}/${id}.jpg`;
+    return result;
+  }
+
+  async function channelEntity(account, name) {
+    if (!savedChannels(account.config).includes(name)) return;
+    if (name === account.config.channel && account.channel) return account.channel;
+    return publicChannel(account.client, name);
+  }
 
   async function saveConfig(config) {
     const temp = `${file}.${randomBytes(12).toString('hex')}`;
@@ -263,16 +288,30 @@ async function start() {
       stage = 'connecting';
       awaitTelegram(login);
       login.answer(value);
-    } else if (action === 'channel' && current) {
+    } else if (['channel', 'remove-channel'].includes(action) && current) {
       if (savingChannel) throw problem(409, '正在保存频道，请稍候。');
       const username = channelFromLink(body.url);
       const { client, config } = current;
+      const channels = savedChannels(config);
       savingChannel = true;
       try {
-        const channel = await publicChannel(client, username);
-        const saved = { ...config, channel: username, legacyChannel: config.legacyChannel ?? config.channel ?? '' };
+        let next = channels.filter(name => name !== username);
+        let primary = config.channel;
+        let entity = current.channel;
+        if (action === 'channel') {
+          if (channels.includes(username)) throw problem(409, '这个频道已添加。');
+          if (channels.length >= 20) throw problem(400, '最多可保存 20 个频道。');
+          const added = await publicChannel(client, username);
+          next = [...channels, username];
+          if (!primary) { primary = username; entity = added; }
+        } else if (username === primary) {
+          primary = next[0];
+          entity = undefined;
+        }
+        const saved = { ...config, channels: next, channel: primary, legacyChannel: config.legacyChannel ?? config.channel ?? '' };
         await saveConfig(saved);
-        Object.assign(current, { config: saved, channel });
+        Object.assign(current, { config: saved, channel: entity });
+        thumbnails.clear();
         message = undefined;
       } finally {
         savingChannel = false;
@@ -288,6 +327,7 @@ async function start() {
       if (client) await client.invoke(new Api.auth.LogOut());
       await fs.rm(file, { force: true });
       current = undefined;
+      thumbnails.clear();
       stage = 'idle';
       message = undefined;
       if (client) await client.disconnect().catch(() => {});
@@ -298,11 +338,13 @@ async function start() {
   }
 
   async function readMessage(id) {
-    if (!current?.channel) return;
-    const { client, channel, config } = current;
+    if (!current) return;
+    const account = current;
+    const { client, config } = account;
     const match = /^(?:([a-z][a-z0-9_]*)~)?([1-9]\d{0,9})$/i.exec(id);
     if (!match || Number(match[2]) > 2147483647) return;
-    if ((match[1] ?? config.legacyChannel ?? config.channel) !== config.channel) return;
+    const channel = await channelEntity(account, match[1] ?? config.legacyChannel ?? config.channel);
+    if (!channel) return;
     const [result] = await client.getMessages(channel, { ids: [Number(match[2])] });
     const video = videoOf(result);
     return video ? { client, message: result, ...video } : undefined;
@@ -310,15 +352,19 @@ async function start() {
 
   async function catalog(action, body) {
     if (action === 'init') return {};
-    if (action === 'home') return {
-      class: [{ type_id: 'latest', type_name: '最新' }],
-      list: [setupVideo],
-    };
+    if (action === 'home') {
+      await beginRestore();
+      const others = current ? savedChannels(current.config).filter(name => name !== current.config.channel) : [];
+      return {
+        class: [{ type_id: 'latest', type_name: '最新' }, ...others.map(name => ({ type_id: `channel-${name}`, type_name: `@${name}` }))],
+        list: [setupVideo],
+      };
+    }
     if (action === 'detail' && String(body.id) === 'setup') return {
       list: [{ ...setupVideo, vod_content: `打开配置中心设置登录。 ${origin()}${settings}` }],
     };
     await beginRestore();
-    if (!current?.channel) return { list: action === 'search' ? [] : [setupVideo] };
+    if (!current?.config.channel) return { list: action === 'search' ? [] : [setupVideo] };
     if (action === 'detail' || action === 'play') {
       const id = String(body.id ?? '');
       const video = await readMessage(id);
@@ -327,7 +373,7 @@ async function start() {
         parse: 0, url: `${origin()}${spider}/proxy/${token}/${id}/video.mp4`,
       };
       return { list: [{
-        ...describeVideo(video.message, video.name, id), vod_play_from: 'Telegram',
+        ...describe(video, id), vod_play_from: 'Telegram',
         vod_play_url: `播放$${id}`,
       }] };
     }
@@ -336,14 +382,56 @@ async function start() {
     if (page !== 1) return { list: [], pagecount: 1 };
     const query = action === 'search' ? String(body.wd || '').trim().slice(0, 100) : '';
     const list = [];
-    const { client, channel, config } = current;
-    const legacy = (config.legacyChannel ?? config.channel) === config.channel;
+    const account = current;
+    const { client, config } = account;
+    const category = String(body.id ?? '');
+    const name = action === 'category' && category.startsWith('channel-') ? category.slice(8) : config.channel;
+    const channel = await channelEntity(account, name);
+    if (!channel) return { list, pagecount: 1 };
+    const legacy = (config.legacyChannel ?? config.channel) === name;
     for await (const item of client.iterMessages(channel, { limit: 100, ...(query && { search: query }) })) {
       const video = videoOf(item);
-      if (video) list.push(describeVideo(item, video.name, legacy ? String(item.id) : `${config.channel}~${item.id}`));
+      if (video) list.push(describe({ ...video, message: item }, legacy ? String(item.id) : `${name}~${item.id}`));
       if (list.length >= 24) break;
     }
     return { list, pagecount: 1 };
+  }
+
+  async function readThumbnail(id) {
+    const video = await readMessage(id);
+    const size = video && videoThumb(video.doc);
+    if (!size) throw problem(404, '没有视频缩略图。');
+    if (!(size instanceof Api.PhotoSize)) {
+      return video.client.downloadMedia(video.message.media, { thumb: size });
+    }
+    const file = new Api.InputDocumentFileLocation({
+      id: video.doc.id, accessHash: video.doc.accessHash, fileReference: video.doc.fileReference, thumbSize: size.type,
+    });
+    const chunks = [];
+    for await (const chunk of video.client.iterDownload({
+      file, dcId: video.doc.dcId, fileSize: bigInt(size.size), requestSize: 256 * 1024, limit: 1,
+    })) chunks.push(chunk.subarray(0, size.size));
+    return Buffer.concat(chunks);
+  }
+
+  async function poster(response, id) {
+    await beginRestore();
+    let pending = thumbnails.get(id);
+    if (!pending) {
+      pending = readThumbnail(id).catch(error => {
+        if (thumbnails.get(id) === pending) thumbnails.delete(id);
+        throw error;
+      });
+      thumbnails.set(id, pending);
+      if (thumbnails.size > 48) thumbnails.delete(thumbnails.keys().next().value);
+    }
+    const image = await pending;
+    if (!Buffer.isBuffer(image) || !image.length) throw problem(404, '没有视频缩略图。');
+    const webp = image.subarray(8, 12).toString() === 'WEBP';
+    response.writeHead(200, {
+      'Content-Type': webp ? 'image/webp' : 'image/jpeg',
+      'Content-Length': image.length, 'Cache-Control': 'private, max-age=300',
+    }).end(image);
   }
 
   async function media(request, response, id) {
@@ -417,6 +505,10 @@ async function start() {
     }
     if (request.method === 'POST' && pathname.startsWith(spider + '/')) {
       return json(await catalog(pathname.slice(spider.length + 1), await jsonBody(request)));
+    }
+    const posterPrefix = `/poster/${token}/`;
+    if (request.method === 'GET' && pathname.startsWith(posterPrefix) && pathname.endsWith('.jpg')) {
+      return poster(response, pathname.slice(posterPrefix.length, -4));
     }
     const mediaPrefix = `${spider}/proxy/${token}/`;
     if (['GET', 'HEAD'].includes(request.method) && pathname.startsWith(mediaPrefix)) {
