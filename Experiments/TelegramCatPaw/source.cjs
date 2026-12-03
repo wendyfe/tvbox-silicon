@@ -4,6 +4,7 @@ const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 const { once } = require('node:events');
 const bigInt = require('big-integer');
+const QRCode = require('qrcode');
 const { Api, TelegramClient } = require('telegram');
 const { StringSession } = require('telegram/sessions');
 const setupPage = require('./setup.html');
@@ -81,11 +82,15 @@ function describeVideo(message, name, id) {
 function credentials(body) {
   const id = Number(body.id);
   const hash = String(body.hash ?? '').trim();
-  const phone = '+' + String(body.phone ?? '').normalize('NFKC').replace(/[\s-]/g, '').replace(/^\+/, '');
   if (!Number.isInteger(id) || id < 1 || id > 2147483647) throw problem(400, '请输入有效的 API ID。');
   if (!/^[a-f0-9]{32}$/i.test(hash)) throw problem(400, 'API Hash 应为 32 位十六进制字符。');
+  return { id, hash };
+}
+
+function phoneNumber(value) {
+  const phone = '+' + String(value ?? '').normalize('NFKC').replace(/[\s-]/g, '').replace(/^\+/, '');
   if (!/^\+[1-9]\d{6,14}$/.test(phone)) throw problem(400, '请输入国家区号和手机号，例如 8613800138000。');
-  return { id, hash, phone };
+  return phone;
 }
 
 function channelFromLink(value) {
@@ -151,11 +156,12 @@ async function start() {
   const profile = process.env.NODE_PATH;
   if (!profile || !path.isAbsolute(profile)) throw new Error('CatPaw profile is missing');
   const file = path.join(profile, 'telegram-session.json');
+  const credentialsFile = path.join(profile, 'telegram-api.json');
   const pendingFile = path.join(profile, 'telegram-verification-pending');
   const cacheDir = path.join(profile, 'telegram-catalog-cache');
   const token = randomBytes(24).toString('hex');
   const settings = `/website/${token}`;
-  let current, restoring, login, savingChannel;
+  let current, restoring, login, savingChannel, apiCredentials, savingCredentials;
   let restoreRetryAt = Infinity;
   let stage = 'idle';
   let message;
@@ -174,6 +180,9 @@ async function start() {
     titles: current?.config.titles,
     account: current?.account,
     phone: login?.phone,
+    hasCredentials: Boolean(current || apiCredentials),
+    apiId: current?.config.id ?? apiCredentials?.id,
+    qr: stage === 'qr' && login?.qr?.expires > Date.now() ? login.qr : undefined,
     canCancel: Boolean(login && !login.finishing && !login.cancelled),
   });
 
@@ -207,11 +216,11 @@ async function start() {
     return publicChannel(account.client, name);
   }
 
-  async function saveConfig(config) {
-    const temp = `${file}.${randomBytes(12).toString('hex')}`;
+  async function saveConfig(config, destination = file) {
+    const temp = `${destination}.${randomBytes(12).toString('hex')}`;
     try {
       await fs.writeFile(temp, JSON.stringify(config), { mode: 0o600, flag: 'wx' });
-      await fs.rename(temp, file);
+      await fs.rename(temp, destination);
     } finally {
       await fs.rm(temp, { force: true });
     }
@@ -258,6 +267,9 @@ async function start() {
   }
 
   async function restore() {
+    apiCredentials = await fs.readFile(credentialsFile, 'utf8').then(JSON.parse).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
     let config;
     try { config = JSON.parse(await fs.readFile(file, 'utf8')); }
     catch (error) {
@@ -303,12 +315,41 @@ async function start() {
     const { client } = job;
     try {
       awaitTelegram(job);
-      await client.start({
-        phoneNumber: config.phone,
-        phoneCode: () => prompt(job, 'code'),
+      const auth = {
         password: () => prompt(job, 'password'),
         onError: error => { throw error; },
-      });
+      };
+      if (job.method === 'qr') {
+        await fs.writeFile(pendingFile, '', { mode: 0o600 });
+        if (job.cancelled) return;
+        await client.connect();
+        if (job.cancelled) return;
+        const authorized = client.signInUserWithQrCode({ apiId: config.id, apiHash: config.hash }, {
+          ...auth, password: () => {
+            job.qrAccepted = true;
+            clearTimeout(job.qrTimer);
+            return auth.password();
+          },
+          qrCode: async ({ token, expires }) => {
+            if (job.cancelled) throw problem(400, '登录已取消。');
+            const image = await QRCode.toDataURL(`tg://login?token=${token.toString('base64url')}`, { width: 256, margin: 4 });
+            if (job.cancelled) throw problem(400, '登录已取消。');
+            if (job.qrAccepted || job.finishing) return;
+            clearTimeout(job.networkTimer);
+            job.qr = { image, expires: expires * 1000 };
+            stage = 'qr';
+          },
+        });
+        await Promise.race([authorized, new Promise((_, reject) => {
+          job.stopQR = () => reject(problem(400, '扫码已取消。'));
+          job.qrTimer = setTimeout(() => reject(problem(408, '扫码等待超时，请重新生成二维码。')), 180_000);
+        })]);
+      } else {
+        await client.start({
+          ...auth, phoneNumber: job.number, phoneCode: () => prompt(job, 'code'),
+          firstAndLastNames: () => { throw problem(400, '请先在 Telegram 官方客户端注册。'); },
+        });
+      }
       if (job.cancelled) return;
       clearTimeout(job.networkTimer);
       job.finishing = true;
@@ -320,7 +361,10 @@ async function start() {
     } catch (error) {
       if (!job.cancelled) { stage = 'failed'; message = errorMessage(error); }
     } finally {
+      job.cancelled = true;
+      job.reject?.();
       clearTimeout(job.networkTimer);
+      clearTimeout(job.qrTimer);
       if (current?.client !== client) await client.disconnect().catch(() => {});
       await fs.rm(pendingFile, { force: true }).catch(() => {});
       if (login === job) login = undefined;
@@ -330,6 +374,18 @@ async function start() {
   async function configure(action, body) {
     await beginRestore();
     if (action === 'status') return state();
+    if (action === 'save-api') {
+      if (login || current || savingCredentials) throw problem(409, '当前不能修改 API 凭据。');
+      const config = credentials(body);
+      savingCredentials = true;
+      try {
+        await saveConfig(config, credentialsFile);
+        apiCredentials = config;
+        stage = 'idle';
+        message = undefined;
+        return state();
+      } finally { savingCredentials = false; }
+    }
     if (action === 'refresh-channel' && current) {
       const name = channelFromLink(body.url);
       if (!savedChannels(current.config).includes(name)) throw problem(400, '频道未添加。');
@@ -343,11 +399,14 @@ async function start() {
       return state();
     }
     if (action === 'start') {
-      if (login || current) throw problem(409, '请先完成或取消当前登录。');
-      const config = credentials(body);
+      if (login || current || savingCredentials) throw problem(409, '请先完成或取消当前登录。');
+      if (!apiCredentials) throw problem(400, '请先保存 Telegram API 凭据。');
+      const config = apiCredentials;
+      const method = body.method === 'qr' ? 'qr' : 'phone';
+      const number = method === 'phone' ? phoneNumber(body.phone) : undefined;
       const job = {
-        client: createTelegram(config), cancelled: false,
-        phone: `${config.phone.slice(0, 3)}••••${config.phone.slice(-4)}`,
+        client: createTelegram(config), cancelled: false, method, number,
+        phone: number ? `${number.slice(0, 3)}••••${number.slice(-4)}` : undefined,
       };
       login = job;
       stage = 'connecting';
@@ -355,7 +414,7 @@ async function start() {
       void signIn(job, config);
     } else if (action === 'answer') {
       const value = String(body.value ?? '');
-      if (!value.trim() || value.length > 256 || !login?.answer) throw problem(400, '当前没有等待输入的登录步骤。');
+      if (!value.trim() || value.length > 256 || !login?.answer || login.cancelled) throw problem(400, '当前没有等待输入的登录步骤。');
       stage = 'connecting';
       awaitTelegram(login);
       login.answer(value);
@@ -407,12 +466,16 @@ async function start() {
       login.cancelled = true;
       clearTimeout(login.networkTimer);
       login.reject?.();
+      login.stopQR?.();
       await login.client.disconnect().catch(() => {});
       stage = 'idle';
+      message = undefined;
     } else if (action === 'logout' && !login && !savingChannel && (current || stage === 'failed')) {
       const client = current?.client;
       if (client) await client.invoke(new Api.auth.LogOut());
       await fs.rm(file, { force: true });
+      await fs.rm(credentialsFile, { force: true });
+      apiCredentials = undefined;
       current = undefined;
       cacheGeneration++;
       thumbnails.clear();
@@ -733,7 +796,7 @@ async function start() {
     if (request.method === 'GET' && pathname === settings) {
       response.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
-        'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+        'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'",
         'Referrer-Policy': 'no-referrer',
       });
       return response.end(setupPage);

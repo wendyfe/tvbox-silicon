@@ -120,21 +120,43 @@ section h2 { font-size: 1.45rem; letter-spacing: -.025em; }
 .channel-icon[data-tone="gold"] { --icon-light:#edc181; --icon-dark:#ac7137; }
 .add-card .channel-icon { --icon-light:#f6f7fd; --icon-dark:#d6dae8; color:#51576d; }
 .account-card .channel-icon { --icon-light:#81c7fa; --icon-dark:#337cbe; }
+.login-methods { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.55rem; }
+.login-methods button { width:100%; }
+#qr { display:grid; gap:.75rem; justify-items:center; text-align:center; }
+#qr img { width:min(256px,100%); height:auto; border-radius:.8rem; background:#fff; }
 </style>
 <header>
   <h1>Telegram 源设置</h1>
   <p id="status" role="status">正在读取设置…</p>
 </header>
-<section id="login" hidden>
-  <h2>Telegram 登录</h2>
-  <form id="setup" hidden>
-    <label for="phone">手机号（国家区号和号码）</label>
-    <div class="phone"><b aria-hidden="true">+</b><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="8613800138000" required></div>
+<section id="credentials" hidden>
+  <h2>API 凭据</h2>
+  <p id="saved-api" hidden></p>
+  <button id="edit-api" hidden>修改凭据</button>
+  <button id="keep-api" hidden>使用已保存的凭据</button>
+  <form id="api-form" hidden>
     <label>API ID <input name="id" inputmode="numeric" required></label>
     <label>API Hash <input name="hash" type="password" autocomplete="off" required></label>
     <small>在 my.telegram.org 申请 API 凭据。凭据和会话保存在本机的源目录。使用第三方客户端登录可能触发 Telegram 账号限制。</small>
+    <button class="primary">保存并继续</button>
+  </form>
+</section>
+<section id="login" hidden>
+  <h2>Telegram 登录</h2>
+  <div class="login-methods" id="methods" hidden>
+    <button id="choose-phone">手机号登录</button>
+    <button id="choose-qr">扫码登录</button>
+  </div>
+  <form id="setup" hidden>
+    <label for="phone">手机号（国家区号和号码）</label>
+    <div class="phone"><b aria-hidden="true">+</b><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="8613800138000" required></div>
     <button class="primary">发送验证码</button>
   </form>
+  <div id="qr" hidden>
+    <img id="qr-image" alt="Telegram 登录二维码" hidden>
+    <p>在另一台已登录的设备上，打开 Telegram 的「设置 → 设备」，扫描二维码并确认。</p>
+    <small id="qr-status"></small>
+  </div>
   <form id="verify" hidden>
     <label for="answer" id="prompt">Telegram 验证码</label>
     <input id="answer" name="value" required>
@@ -173,11 +195,14 @@ section h2 { font-size: 1.45rem; letter-spacing: -.025em; }
 const select = selector => document.querySelector(selector);
 const status = select('#status');
 const setup = select('#setup');
+const apiForm = select('#api-form');
 const verify = select('#verify');
 const input = verify.elements.value;
 const channelForm = select('#channel-form');
-const waiting = ['connecting', 'code', 'password'];
-let stage, displayedChannels, actionMessage;
+const waiting = ['connecting', 'code', 'password', 'qr'];
+let stage, displayedChannels, actionMessage, lastState;
+let editingAPI = false;
+let showPhone = false;
 let revision = 0;
 let submitting = false;
 async function call(action, payload = {}) {
@@ -192,6 +217,7 @@ async function call(action, payload = {}) {
   return result;
 }
 function render(result) {
+  lastState = result;
   const next = result.stage === 'idle' && [...waiting, 'interrupted'].includes(stage) ? 'interrupted' : result.stage;
   if (stage !== next) {
     stage = next;
@@ -200,8 +226,25 @@ function render(result) {
   }
   const ready = stage === 'ready';
   const password = stage === 'password';
-  select('#login').hidden = ready;
-  setup.hidden = !['idle', 'failed'].includes(stage);
+  const choosing = ['idle', 'failed'].includes(stage) && !result.canCancel;
+  const saved = result.hasCredentials;
+  select('#credentials').hidden = ready || !choosing;
+  apiForm.hidden = saved && !editingAPI;
+  select('#edit-api').hidden = !saved || editingAPI;
+  select('#keep-api').hidden = !saved || !editingAPI;
+  select('#saved-api').hidden = !saved || editingAPI;
+  select('#saved-api').textContent = 'API ID：' + result.apiId + ' · Hash 已保存';
+  select('#login').hidden = ready || (choosing && (!saved || editingAPI));
+  select('#methods').hidden = !choosing;
+  setup.hidden = !choosing || !showPhone;
+  select('#qr').hidden = stage !== 'qr';
+  const image = select('#qr-image');
+  image.hidden = !result.qr;
+  if (result.qr && image.getAttribute('src') !== result.qr.image) image.src = result.qr.image;
+  if (!result.qr) image.removeAttribute('src');
+  select('#qr-status').textContent = result.qr
+    ? '二维码将在 ' + Math.max(1, Math.ceil((result.qr.expires - Date.now()) / 1000)) + ' 秒后更新'
+    : '正在更新二维码…';
   verify.hidden = !['code', 'password'].includes(stage);
   select('#cancel').hidden = !result.canCancel || stage === 'interrupted';
   select('#restart').hidden = stage !== 'interrupted';
@@ -282,10 +325,11 @@ function render(result) {
   input.inputMode = password ? 'text' : 'numeric';
   input.autocomplete = password ? 'off' : 'one-time-code';
   status.textContent = actionMessage || result.message || {
-    idle: '未登录',
+    idle: saved ? 'API 凭据已保存 · 请选择登录方式' : '请先保存 API 凭据',
     connecting: '正在联系 Telegram，请稍候…',
     code: '等待验证码',
     password: '等待两步验证',
+    qr: '等待 Telegram 扫码确认',
     ready: result.channel ? '已登录' : '已登录 · 请添加频道',
     interrupted: '本次验证已中断，请返回登录。',
   }[stage] || '请重试。';
@@ -300,7 +344,12 @@ async function act(action, payload, feedback) {
   status.textContent = action === 'channel' ? '正在检查频道…' : '正在处理…';
   try {
     const result = await call(action, payload);
-    if (action === 'start') setup.elements.hash.value = '';
+    if (action === 'save-api') {
+      apiForm.reset();
+      editingAPI = false;
+      showPhone = false;
+    }
+    if (action === 'logout') { editingAPI = false; showPhone = false; }
     if (action === 'answer') input.value = '';
     if (action === 'cancel' || action === 'logout' || action === 'reset') stage = undefined;
     if (action === 'channel') {
@@ -324,7 +373,31 @@ async function act(action, payload, feedback) {
 }
 setup.onsubmit = event => {
   event.preventDefault();
-  void act('start', Object.fromEntries(new FormData(setup)));
+  void act('start', {method: 'phone', phone: setup.elements.phone.value});
+};
+apiForm.onsubmit = event => {
+  event.preventDefault();
+  void act('save-api', Object.fromEntries(new FormData(apiForm)));
+};
+select('#edit-api').onclick = () => {
+  editingAPI = true;
+  apiForm.elements.id.value = lastState.apiId;
+  render(lastState);
+};
+select('#keep-api').onclick = () => {
+  apiForm.reset();
+  editingAPI = false;
+  actionMessage = undefined;
+  render(lastState);
+};
+select('#choose-phone').onclick = () => {
+  showPhone = true;
+  render(lastState);
+  setup.elements.phone.focus();
+};
+select('#choose-qr').onclick = () => {
+  showPhone = false;
+  void act('start', {method: 'qr'});
 };
 setup.elements.phone.oninput = () => {
   const field = setup.elements.phone;
