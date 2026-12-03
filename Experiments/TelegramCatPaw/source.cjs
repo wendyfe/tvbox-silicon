@@ -685,24 +685,32 @@ async function start() {
     const abort = new AbortController();
     response.once('close', () => abort.abort());
     const blockSize = 512 * 1024;
-    const offset = Math.floor(start / blockSize) * blockSize;
-    const blocks = video.client.iterDownload({
-      file: video.message.media, offset: bigInt(offset), requestSize: blockSize,
-      dcId: video.doc.dcId, limit: Math.ceil((end - offset + 1) / blockSize),
-    });
-    let skip = start - offset;
-    let remaining = end - start + 1;
-    for await (const block of blocks) {
-      if (abort.signal.aborted) return;
-      const bytes = block.subarray(skip, Math.min(block.length, skip + remaining));
-      skip = 0;
-      if (!bytes.length) continue;
-      if (!response.headersSent) response.writeHead(partial ? 206 : 200, headers);
-      if (!response.write(bytes)) await once(response, 'drain', { signal: abort.signal });
-      remaining -= bytes.length;
-      if (remaining === 0) break;
+    let next = start;
+    for (let attempt = 0; next <= end && !abort.signal.aborted; attempt++) {
+      try {
+        const offset = Math.floor(next / blockSize) * blockSize;
+        const blocks = video.client.iterDownload({
+          file: video.message.media, offset: bigInt(offset), requestSize: blockSize,
+          dcId: video.doc.dcId, limit: Math.ceil((end - offset + 1) / blockSize),
+        });
+        let skip = next - offset;
+        for await (const block of blocks) {
+          if (abort.signal.aborted) return;
+          const bytes = block.subarray(skip, Math.min(block.length, skip + end - next + 1));
+          skip = Math.max(0, skip - block.length);
+          if (!bytes.length) continue;
+          if (!response.headersSent) response.writeHead(partial ? 206 : 200, headers);
+          const writable = response.write(bytes);
+          next += bytes.length;
+          if (!writable) await once(response, 'drain', { signal: abort.signal });
+          if (next > end) break;
+        }
+        if (next <= end) throw problem(502, 'Telegram 视频数据提前结束。');
+      } catch (error) {
+        if (abort.signal.aborted) return;
+        if (attempt >= 1 || next > end) throw error;
+      }
     }
-    if (remaining !== 0) throw problem(502, 'Telegram 视频数据提前结束。');
     response.end();
   }
 
